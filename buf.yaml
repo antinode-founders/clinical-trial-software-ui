@@ -1,3 +1,4 @@
+# The API definition lives in the backend submodule; it is not copied here.
 version: v2
 modules:
-  - path: proto
+  - path: backend/proto

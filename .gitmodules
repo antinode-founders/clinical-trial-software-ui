@@ -1,0 +1,8 @@
+[submodule "backend"]
+	path = backend
+	url = https://github.com/antinode-founders/clinical-trial-software-backend
+	branch = claude/confident-shannon-7nn9ta
+[submodule "design-file"]
+	path = design-file
+	url = https://github.com/antinode-founders/ulnar-nerve-trial-design
+	branch = main

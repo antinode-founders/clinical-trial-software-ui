@@ -5,7 +5,6 @@
   "type": "module",
   "description": "Touch-screen operator UI for the ulnar nerve ultrasound and stimulation rig",
   "scripts": {
-    "sync-proto": "node scripts/sync-proto.mjs",
     "gen": "buf generate",
     "predev": "npm run gen",
     "dev": "vite",
