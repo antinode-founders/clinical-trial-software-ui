@@ -1,0 +1,3 @@
+Copied verbatim from antinode-founders/antinode-style-assets 9652f9b714590b36e8e6fb193b5e0e3f5bd3eca8 (brand 1.1.0):
+  templates/web/antinode.css, templates/web/fonts/*, brand/logo/antinode-lockup-horizontal-{dark,light}.svg, brand/logo/antinode-mark-small-dark.svg
+Replace these files when the brand changes; never edit them here.

@@ -1,0 +1,15 @@
+# TypeScript messages and service descriptors for @connectrpc/connect v2.
+# The simulator's own service is left out: the UI must work the same against
+# the rig and the simulator, so it gets no way to tell them apart.
+version: v2
+clean: true
+inputs:
+  - directory: proto
+    exclude_paths:
+      - proto/antinode/trial/v1/simulator.proto
+plugins:
+  - local: protoc-gen-es
+    out: src/gen
+    opt:
+      - target=ts
+      - import_extension=js

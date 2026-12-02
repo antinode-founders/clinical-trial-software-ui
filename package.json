@@ -1,0 +1,36 @@
+{
+  "name": "clinical-trial-software-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Touch-screen operator UI for the ulnar nerve ultrasound and stimulation rig",
+  "scripts": {
+    "sync-proto": "node scripts/sync-proto.mjs",
+    "gen": "buf generate",
+    "predev": "npm run gen",
+    "dev": "vite",
+    "prebuild": "npm run gen",
+    "build": "tsc --noEmit && vite build",
+    "pretest": "npm run gen",
+    "test": "vitest run",
+    "typecheck": "npm run gen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@connectrpc/connect": "^2.3.0",
+    "@connectrpc/connect-web": "^2.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "^1.75.0",
+    "@bufbuild/protoc-gen-es": "^2.17.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

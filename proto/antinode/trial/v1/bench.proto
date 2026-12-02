@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package antinode.trial.v1;
+
+import "antinode/trial/v1/data.proto";
+import "antinode/trial/v1/program.proto";
+
+// Hardware tests and bench characterisation.
+//
+// Served only when the rig backend is started in bench mode, which refuses to
+// create participant sessions. Bench mode uses the same limit checker,
+// sequence compiler and controller as a session: nothing here can assert an
+// output directly (REQ-0018). The simulator serves it too, so the same tests
+// run in CI.
+service BenchService {
+  rpc ListInstruments(ListInstrumentsRequest) returns (ListInstrumentsResponse);
+  rpc SelfTest(SelfTestRequest) returns (SelfTestResponse);
+
+  // Runs a program into a test load and streams each trial, e.g. for the
+  // hydrophone characterisation (REQ-0010) or a dummy-load timing test.
+  rpc RunSequence(RunSequenceRequest) returns (stream RunSequenceResponse);
+
+  // Records raw input with no stimulus, e.g. to measure the noise floor.
+  rpc CaptureRaw(CaptureRawRequest) returns (stream CaptureRawResponse);
+}
+
+enum InstrumentKind {
+  INSTRUMENT_KIND_UNSPECIFIED = 0;
+  INSTRUMENT_KIND_DAQ_CONTROLLER = 1;
+  INSTRUMENT_KIND_WAVEFORM_GENERATOR = 2;
+  INSTRUMENT_KIND_RF_AMPLIFIER = 3;
+  INSTRUMENT_KIND_STIMULATOR = 4;
+  INSTRUMENT_KIND_BIOAMPLIFIER = 5;
+  INSTRUMENT_KIND_MAINS_ELIMINATOR = 6;
+}
+
+enum InstrumentState {
+  INSTRUMENT_STATE_UNSPECIFIED = 0;
+  INSTRUMENT_STATE_CONNECTED = 1;
+  INSTRUMENT_STATE_NOT_FOUND = 2;
+  INSTRUMENT_STATE_ERROR = 3;
+}
+
+message Instrument {
+  // e.g. "daq", "awg", "rf_amp".
+  string instrument_id = 1;
+  InstrumentKind kind = 2;
+  string manufacturer = 3;
+  string model = 4;
+  string serial_number = 5;
+  // e.g. "USB", "USB (VISA)", "RS-232 via USB-serial".
+  string connection = 6;
+  InstrumentState state = 7;
+  string detail = 8;
+}
+
+message ListInstrumentsRequest {}
+
+message ListInstrumentsResponse {
+  repeated Instrument instruments = 1;
+}
+
+message SelfTestRequest {
+  string instrument_id = 1;
+}
+
+message SelfTestResponse {
+  bool passed = 1;
+  string detail = 2;
+}
+
+enum TestLoad {
+  TEST_LOAD_UNSPECIFIED = 0;
+  TEST_LOAD_DUMMY_LOAD = 1;
+  TEST_LOAD_PHANTOM = 2;
+  TEST_LOAD_WATER_TANK = 3;
+}
+
+message RunSequenceRequest {
+  Program program = 1;
+  uint32 trials = 2;
+  TestLoad load = 3;
+  // Also stream raw sweeps for these channels.
+  repeated string sweep_channel_ids = 4;
+}
+
+message RunSequenceResponse {
+  oneof event {
+    TrialRecord trial = 1;
+    Sweep sweep = 2;
+  }
+}
+
+message CaptureRawRequest {
+  repeated string channel_ids = 1;
+  uint32 duration_us = 2;
+}
+
+message CaptureRawResponse {
+  Sweep sweep = 1;
+}

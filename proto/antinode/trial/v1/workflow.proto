@@ -1,0 +1,175 @@
+syntax = "proto3";
+
+package antinode.trial.v1;
+
+import "antinode/trial/v1/common.proto";
+import "antinode/trial/v1/data.proto";
+import "antinode/trial/v1/program.proto";
+import "google/protobuf/duration.proto";
+
+// Automated investigational workflows, such as activation plots (UND-0008, UND-0009).
+//
+// Every step is checked against the limits before the run starts; a plan with
+// a refused step cannot run. A comfort check before each step follows REQ-0013.
+service WorkflowService {
+  rpc ListWorkflows(ListWorkflowsRequest) returns (ListWorkflowsResponse);
+
+  // Checks every step and estimates the run, without stimulating.
+  rpc PlanWorkflow(PlanWorkflowRequest) returns (PlanWorkflowResponse);
+
+  // Runs a plan and streams its progress. Requires the control lease.
+  // Cancelling the stream pauses the run; AbortWorkflow ends it.
+  rpc RunWorkflow(RunWorkflowRequest) returns (stream RunWorkflowResponse);
+
+  rpc AnswerComfortCheck(AnswerComfortCheckRequest) returns (AnswerComfortCheckResponse);
+  rpc AbortWorkflow(AbortWorkflowRequest) returns (AbortWorkflowResponse);
+}
+
+enum StepOrder {
+  STEP_ORDER_UNSPECIFIED = 0;
+  // Lowest first: the ramp REQ-0013 asks for.
+  STEP_ORDER_ASCENDING = 1;
+  STEP_ORDER_RANDOMISED = 2;
+}
+
+message SweepSpec {
+  // Program field to sweep, as a field path, e.g. "stimulation.electrical.amplitude_ua".
+  string parameter_path = 1;
+  // In the swept field's own integer unit.
+  sint64 from_value = 2;
+  sint64 to_value = 3;
+  uint32 steps = 4;
+  uint32 trials_per_step = 5;
+  StepOrder order = 6;
+  bool comfort_check_each_step = 7;
+  // Settings held for the whole run. Absent uses the applied program.
+  Program base = 8;
+}
+
+message WorkflowDefinition {
+  // e.g. "activation.electrical".
+  string workflow_id = 1;
+  string name = 2;
+  string description = 3;
+  SweepSpec defaults = 4;
+  // Channel whose response the fit and threshold use.
+  string primary_channel_id = 5;
+}
+
+message ListWorkflowsRequest {}
+
+message ListWorkflowsResponse {
+  repeated WorkflowDefinition workflows = 1;
+}
+
+message PlannedStep {
+  uint32 index = 1;
+  sint64 value = 2;
+  // Empty when the step is within every limit.
+  repeated LimitViolation violations = 3;
+  ExposureMetrics exposure = 4;
+}
+
+message WorkflowPlan {
+  // Pass to RunWorkflow.
+  string plan_id = 1;
+  string workflow_id = 2;
+  SweepSpec spec = 3;
+  repeated PlannedStep steps = 4;
+  bool all_within_limits = 5;
+  uint32 total_trials = 6;
+  google.protobuf.Duration estimated_duration = 7;
+}
+
+message PlanWorkflowRequest {
+  string session_id = 1;
+  string workflow_id = 2;
+  SweepSpec spec = 3;
+}
+
+message PlanWorkflowResponse {
+  WorkflowPlan plan = 1;
+}
+
+message RunWorkflowRequest {
+  string session_id = 1;
+  string plan_id = 2;
+}
+
+// ── Progress events ─────────────────────────────────────────────────────────
+
+message StepStarted {
+  uint32 index = 1;
+  sint64 value = 2;
+}
+
+message ComfortCheckRequired {
+  uint32 index = 1;
+  sint64 value = 2;
+}
+
+message StepCompleted {
+  uint32 index = 1;
+  sint64 value = 2;
+  // Mean of the step's trials, per channel.
+  repeated ChannelMeasure means = 3;
+  bool comfortable = 4;
+}
+
+// Fitted curve of response against the swept value, in the swept field's unit.
+message FitUpdated {
+  string channel_id = 1;
+  // Sigmoid: amplitude = max / (1 + exp(-(x - midpoint) / slope)).
+  double max = 2;
+  double midpoint = 3;
+  double slope = 4;
+  // Absent until the fit supports one. Definition of threshold is TBD.
+  optional double threshold = 5;
+}
+
+enum FinishReason {
+  FINISH_REASON_UNSPECIFIED = 0;
+  FINISH_REASON_COMPLETED = 1;
+  FINISH_REASON_ABORTED = 2;
+  FINISH_REASON_PARTICIPANT_STOPPED = 3;
+  FINISH_REASON_HARDWARE_STOPPED = 4;
+}
+
+message WorkflowFinished {
+  FinishReason reason = 1;
+  uint32 steps_done = 2;
+}
+
+message RunWorkflowResponse {
+  string run_id = 1;
+  oneof event {
+    StepStarted step_started = 2;
+    ComfortCheckRequired comfort_check_required = 3;
+    TrialRecord trial = 4;
+    StepCompleted step_completed = 5;
+    FitUpdated fit_updated = 6;
+    WorkflowFinished finished = 7;
+  }
+}
+
+enum ComfortAnswer {
+  COMFORT_ANSWER_UNSPECIFIED = 0;
+  COMFORT_ANSWER_COMFORTABLE = 1;
+  COMFORT_ANSWER_STOP = 2;
+}
+
+message AnswerComfortCheckRequest {
+  string run_id = 1;
+  uint32 index = 2;
+  ComfortAnswer answer = 3;
+}
+
+message AnswerComfortCheckResponse {}
+
+message AbortWorkflowRequest {
+  string run_id = 1;
+}
+
+message AbortWorkflowResponse {
+  WorkflowFinished finished = 1;
+}

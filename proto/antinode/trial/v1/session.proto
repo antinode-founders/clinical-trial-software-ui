@@ -1,0 +1,269 @@
+syntax = "proto3";
+
+package antinode.trial.v1;
+
+import "antinode/trial/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// Sessions, operator control and notes.
+//
+// Any number of clients may connect (the rig UI, notebooks, the analysis
+// pipeline), but only the holder of the control lease may change what the rig
+// does. Calls that change it must carry the lease ID in the
+// `x-control-lease` metadata header; without it they fail with
+// FAILED_PRECONDITION. If the holder stops renewing, the lease lapses and
+// stimulation pauses.
+//
+// The lease uses unary calls, not a bidirectional stream, because browsers
+// and web views cannot send a request stream over HTTP/1.1.
+service SessionService {
+  // Which backend this is and what it runs with. Clients show `rig_name` and
+  // treat every backend alike: a simulator and the rig answer the same way.
+  rpc GetServerInfo(GetServerInfoRequest) returns (GetServerInfoResponse);
+
+  // Enrolled participants and their next session number, for the set-up picker.
+  rpc ListParticipants(ListParticipantsRequest) returns (ListParticipantsResponse);
+
+  // Creates a session and its file. Nothing is stimulated until checks pass.
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+
+  // The session that has not ended, if any; the backend runs one at a time.
+  // Lets a client that restarts find the session it was showing.
+  rpc GetActiveSession(GetActiveSessionRequest) returns (GetActiveSessionResponse);
+
+  // Stops stimulation, closes the session file and returns its checksum.
+  // Requires the control lease.
+  rpc EndSession(EndSessionRequest) returns (EndSessionResponse);
+
+  // Takes the control lease. Renew it at least every `renew_interval_ms`.
+  rpc AcquireControl(AcquireControlRequest) returns (AcquireControlResponse);
+  rpc RenewControl(RenewControlRequest) returns (RenewControlResponse);
+  rpc ReleaseControl(ReleaseControlRequest) returns (ReleaseControlResponse);
+
+  // Notes are allowed from any client and are stamped with the current trial (UND-0012).
+  rpc AddNote(AddNoteRequest) returns (AddNoteResponse);
+  rpc ListNotes(ListNotesRequest) returns (ListNotesResponse);
+
+  rpc AcknowledgeAlert(AcknowledgeAlertRequest) returns (AcknowledgeAlertResponse);
+}
+
+// ── Participants and metadata ───────────────────────────────────────────────
+
+message Participant {
+  // Study code only; no personal details pass through the API (DES-0009).
+  string participant_code = 1;
+  uint32 next_session_number = 2;
+}
+
+message ListParticipantsRequest {}
+
+message ListParticipantsResponse {
+  repeated Participant participants = 1;
+  // Code to give the next participant enrolled.
+  string next_participant_code = 2;
+}
+
+enum Arm {
+  ARM_UNSPECIFIED = 0;
+  ARM_LEFT = 1;
+  ARM_RIGHT = 2;
+}
+
+enum TargetSite {
+  TARGET_SITE_UNSPECIFIED = 0;
+  TARGET_SITE_FOREARM = 1;
+  TARGET_SITE_CUBITAL_TUNNEL = 2;
+}
+
+enum ConditionOrder {
+  CONDITION_ORDER_UNSPECIFIED = 0;
+  CONDITION_ORDER_RANDOMISED = 1;
+  // Pilot sessions only.
+  CONDITION_ORDER_FIXED = 2;
+}
+
+// Entered before the session starts (UND-0011).
+message SessionMetadata {
+  string participant_code = 1;
+  uint32 session_number = 2;
+  string operator_id = 3;
+  Arm arm = 4;
+  TargetSite target_site = 5;
+  // From diagnostic imaging (REQ-0015).
+  optional double nerve_depth_mm = 6;
+  string protocol_id = 7;
+  ConditionOrder condition_order = 8;
+  uint64 randomisation_seed = 9;
+  optional double room_temperature_c = 10;
+  bool screened = 11;
+  bool consent_recorded = 12;
+  bool stop_switch_held = 13;
+  string note = 14;
+}
+
+enum SessionState {
+  SESSION_STATE_UNSPECIFIED = 0;
+  // Created; equipment checks not yet passed.
+  SESSION_STATE_CHECKING = 1;
+  // Checks passed; stimulation may start.
+  SESSION_STATE_READY = 2;
+  SESSION_STATE_STIMULATING = 3;
+  SESSION_STATE_PAUSED = 4;
+  // File closed and checksummed; read-only from here.
+  SESSION_STATE_ENDED = 5;
+}
+
+message Session {
+  string session_id = 1;
+  SessionMetadata metadata = 2;
+  SessionState state = 3;
+  // NWB file the session writes to.
+  string file_name = 4;
+  google.protobuf.Timestamp created_at = 5;
+  ConfigVersion limits_config = 6;
+  SoftwareVersion software = 7;
+}
+
+message CreateSessionRequest {
+  SessionMetadata metadata = 1;
+}
+
+message CreateSessionResponse {
+  Session session = 1;
+}
+
+message GetSessionRequest {
+  string session_id = 1;
+}
+
+message GetSessionResponse {
+  Session session = 1;
+}
+
+message GetActiveSessionRequest {}
+
+message GetActiveSessionResponse {
+  // Absent when no session is open.
+  Session session = 1;
+}
+
+message EndSessionRequest {
+  string session_id = 1;
+}
+
+message EndSessionResponse {
+  Session session = 1;
+  // SHA-256 of the closed session file.
+  string file_sha256 = 2;
+}
+
+// ── Server ──────────────────────────────────────────────────────────────────
+
+message ServerInfo {
+  // Shown in the client's header, e.g. "Ulnar rig 1" or "Simulated rig".
+  string rig_name = 1;
+  SoftwareVersion software = 2;
+  ConfigVersion limits_config = 3;
+}
+
+message GetServerInfoRequest {}
+
+message GetServerInfoResponse {
+  ServerInfo info = 1;
+}
+
+// ── Control lease ───────────────────────────────────────────────────────────
+
+enum LeaseState {
+  LEASE_STATE_UNSPECIFIED = 0;
+  LEASE_STATE_HELD = 1;
+  // Another client holds it; this client can watch but not control.
+  LEASE_STATE_HELD_ELSEWHERE = 2;
+  LEASE_STATE_LAPSED = 3;
+}
+
+message Lease {
+  LeaseState state = 1;
+  // Present when HELD; send as `x-control-lease`.
+  string lease_id = 2;
+  uint32 renew_interval_ms = 3;
+  // Name of the current holder.
+  string holder = 4;
+}
+
+message AcquireControlRequest {
+  // Who is asking, e.g. "Rig UI".
+  string client_name = 1;
+  // Take the lease even though another client holds it, e.g. after the rig
+  // UI restarts. The previous holder finds out at its next renewal.
+  bool take_over = 2;
+}
+
+message AcquireControlResponse {
+  Lease lease = 1;
+}
+
+message RenewControlRequest {
+  string lease_id = 1;
+}
+
+message RenewControlResponse {
+  Lease lease = 1;
+}
+
+message ReleaseControlRequest {
+  string lease_id = 1;
+}
+
+message ReleaseControlResponse {}
+
+// ── Notes ───────────────────────────────────────────────────────────────────
+
+enum NoteSource {
+  NOTE_SOURCE_UNSPECIFIED = 0;
+  // One of the preset observations ("Tingling", "Warmth", ...).
+  NOTE_SOURCE_PRESET = 1;
+  NOTE_SOURCE_TYPED = 2;
+  // A press of the participant's hand-held input.
+  NOTE_SOURCE_PARTICIPANT_INPUT = 3;
+  // Written by the backend, e.g. an alert being acknowledged.
+  NOTE_SOURCE_SYSTEM = 4;
+}
+
+message Note {
+  string note_id = 1;
+  string text = 2;
+  NoteSource source = 3;
+  // Trial in progress when the note was made.
+  uint64 trial_number = 4;
+  google.protobuf.Timestamp recorded_at = 5;
+}
+
+message AddNoteRequest {
+  string session_id = 1;
+  string text = 2;
+  NoteSource source = 3;
+}
+
+message AddNoteResponse {
+  Note note = 1;
+}
+
+message ListNotesRequest {
+  string session_id = 1;
+}
+
+message ListNotesResponse {
+  // Newest first.
+  repeated Note notes = 1;
+}
+
+message AcknowledgeAlertRequest {
+  string session_id = 1;
+  string alert_id = 2;
+}
+
+message AcknowledgeAlertResponse {
+  Alert alert = 1;
+}
