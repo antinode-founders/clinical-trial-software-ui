@@ -38,12 +38,12 @@ dark, with no page scroll and no console errors (Playwright works).
   `antinode-style-assets` (see `src/brand/SOURCE`); colours only through its
   CSS roles; alarm, caution and confirm only for device status.
 
-## State, 2026-12-02
+## State, 2026-12-03
 
 | Done | Not done |
 |---|---|
 | Set-up, Checks and Live screens wired to the API; control lease; touch controls | Workflows screen (backend service not built) |
-| Program tiers, waveform preview, live sweeps, trend and its data menu, footer and side panel | Ending a session; session file view (NWB writer not built) |
+| Program tiers, waveform preview, live sweeps, trend and its data menu, footer and side panel | Ending a session; session file view (the backend now writes the NWB file and returns its SHA-256 at `EndSession`) |
 | Submodules: `backend/` on its working branch, `design-file/` on `main` | Desktop shell and bundling with the backend (DES-0033: TBD) |
 
 The design file's latest changes are on its `claude/confident-shannon-7nn9ta`
