@@ -8,8 +8,19 @@ import { api } from "./client.js";
 import { useControlLease, type Control } from "./lease.js";
 import { useStream, type Link } from "./stream.js";
 
+/** A session this screen ended, and what its file holds. */
+export interface EndedSession {
+  session: Session;
+  sha256: string;
+  trials: bigint;
+}
+
 export interface Rig {
   link: Link;
+  /** The last session ended from this screen, until another is opened. */
+  ended?: EndedSession;
+  /** Stops stimulation and closes the session file. Needs the control lease. */
+  endSession: () => Promise<void>;
   info?: ServerInfo;
   session?: Session;
   capabilities?: Capabilities;
@@ -35,6 +46,7 @@ export function RigProvider({ children }: { children: ReactNode }) {
   const [program, setProgram] = useState<Program>();
   const [exposure, setExposure] = useState<ExposureMetrics>();
   const [status, setStatus] = useState<SystemStatus>();
+  const [ended, setEnded] = useState<EndedSession>();
 
   const refreshSession = useCallback(async () => {
     setSession((await api.session.getActiveSession({})).session);
@@ -70,8 +82,17 @@ export function RigProvider({ children }: { children: ReactNode }) {
     [session?.sessionId],
   );
 
+  const endSession = useCallback(async () => {
+    if (!session) return;
+    const trials = status?.recording?.trialsWritten ?? 0n;
+    const r = await api.session.endSession({ sessionId: session.sessionId });
+    if (r.session) setEnded({ session: r.session, sha256: r.fileSha256, trials });
+    await refreshSession();
+  }, [session, status, refreshSession]);
+
   const value: Rig = {
     link, info, session, capabilities, limits, program, exposure, status, control,
+    ended: session ? undefined : ended, endSession,
     refreshSession, refreshProgram,
     setApplied: (p, e) => {
       setProgram(p);

@@ -1,14 +1,16 @@
 import { useState } from "react";
 
 import { useRig } from "../api/rig.js";
+import { SessionFile } from "./SessionFile.js";
 import { ProgramPanel } from "./live/ProgramPanel.js";
 import { ResponsePanel } from "./live/ResponsePanel.js";
 import { StatusFooter } from "./live/StatusFooter.js";
 import { TrendPanel } from "./live/TrendPanel.js";
 
 export function Live() {
-  const { session } = useRig();
+  const { session, ended } = useRig();
   const [panel, setPanel] = useState<Parameters<typeof StatusFooter>[0]["open"]>(null);
+  if (!session && ended) return <SessionFile ended={ended} />;
   if (!session) {
     return (
       <div className="body">

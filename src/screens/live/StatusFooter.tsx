@@ -1,5 +1,6 @@
 // Page-wide footer: one tile each for energy, temperature, integrity, notes and
 // recording. A tile opens its details in a side panel.
+import { ConnectError } from "@connectrpc/connect";
 import { useState } from "react";
 
 import { api } from "../../api/client.js";
@@ -69,8 +70,23 @@ export function StatusFooter({ open, setOpen }: { open: Panel | null; setOpen: (
 }
 
 function Drawer({ panel, close, notes, refreshNotes }: { panel: Panel; close: () => void; notes: Note[]; refreshNotes: () => Promise<void> }) {
-  const { status, limits, session } = useRig();
+  const { status, limits, session, control, endSession } = useRig();
   const [text, setText] = useState("");
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [endError, setEndError] = useState("");
+  const end = async () => {
+    setEnding(true);
+    setEndError("");
+    try {
+      await endSession();
+      close();
+    } catch (err) {
+      setEndError(ConnectError.from(err).rawMessage);
+    } finally {
+      setEnding(false);
+    }
+  };
   const sid = session?.sessionId ?? "";
   const e = status?.exposure;
   const add = async (t: string, source: NoteSource) => {
@@ -168,6 +184,23 @@ function Drawer({ panel, close, notes, refreshNotes }: { panel: Panel; close: ()
             <tr><td>Software</td><td className="mono" style={{ textAlign: "right" }}>{session?.software?.version} · {session?.software?.gitHash}</td></tr>
           </tbody></table>
           {!status?.recording?.fileName && <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>The backend reports that nothing is being written to disk.</p>}
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 14, borderTop: "1px solid var(--rule)" }}>
+            {!confirmEnd
+              ? <button type="button" className="btn" disabled={!control.held} onClick={() => setConfirmEnd(true)}>End session…</button>
+              : <>
+                  <p style={{ margin: 0, fontSize: 13 }}>
+                    Stimulation stops and the session file is closed and checksummed. No more trials can be added to this session.
+                  </p>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr", gap: 8 }}>
+                    <button type="button" className="btn" disabled={ending} onClick={() => setConfirmEnd(false)}>Cancel</button>
+                    <button type="button" className="btn primary" disabled={ending || !control.held} onClick={() => void end()}>
+                      {ending ? "Closing the file…" : "End session and close the file"}
+                    </button>
+                  </div>
+                </>}
+            {!control.held && <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Take control to end the session.</p>}
+            {endError && <div role="alert" className="notice bad">{endError}</div>}
+          </div>
         </>}
       </div>
     </aside>
