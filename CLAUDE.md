@@ -43,7 +43,7 @@ dark, with no page scroll and no console errors (Playwright works).
 | Done | Not done |
 |---|---|
 | Set-up, Checks and Live screens wired to the API; control lease; touch controls | Workflows screen (backend service not built) |
-| Program tiers, waveform preview, live sweeps, trend and its data menu, footer and side panel | Ending a session; session file view (the backend now writes the NWB file and returns its SHA-256 at `EndSession`) |
+| Program tiers, waveform preview, live sweeps, trend and its data menu, footer and side panel; ending a session and its file view | Session file view after a restart: the UI shows only the session it ended itself |
 | Submodules: `backend/` on its working branch, `design-file/` on `main` | Desktop shell and bundling with the backend (DES-0033: TBD) |
 
 The design file's latest changes are on its `claude/confident-shannon-7nn9ta`
