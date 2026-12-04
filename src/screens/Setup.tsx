@@ -7,9 +7,10 @@ import { api } from "../api/client.js";
 import { useRig } from "../api/rig.js";
 import { Arm, ConditionOrder, SessionMetadataSchema, TargetSite, type ListParticipantsResponse } from "../gen/antinode/trial/v1/session_pb.js";
 import { Segmented, Stepper, Toggle } from "../components/controls.js";
+import { transducerSummary } from "../model/program.js";
 
 export function Setup() {
-  const { session, refreshSession } = useRig();
+  const { session, capabilities, refreshSession, refreshProgram } = useRig();
   const [roster, setRoster] = useState<ListParticipantsResponse>();
   const [m, setM] = useState(() => create(SessionMetadataSchema, {
     sessionNumber: 1, operatorId: "Operator A", arm: Arm.RIGHT, targetSite: TargetSite.FOREARM,
@@ -23,13 +24,14 @@ export function Setup() {
     ...(roster?.participants ?? []).map((p) => ({ value: p.participantCode, label: p.participantCode, sub: `session ${p.nextSessionNumber}`, n: p.nextSessionNumber })),
     ...(roster ? [{ value: roster.nextParticipantCode, label: "Enrol next", sub: roster.nextParticipantCode, n: 1 }] : []),
   ];
-  const ready = m.participantCode && m.screened && m.consentRecorded && m.stopSwitchHeld;
+  const ready = m.participantCode && m.transducerId && m.screened && m.consentRecorded && m.stopSwitchHeld;
 
   const createSession = async () => {
     setMessage("");
     try {
       await api.session.createSession({ metadata: m });
-      await refreshSession();
+      // The backend moves the program to the fitted transducer's carrier.
+      await Promise.all([refreshSession(), refreshProgram()]);
       location.hash = "#/checks";
     } catch (e) {
       setMessage(ConnectError.from(e).rawMessage);
@@ -64,6 +66,10 @@ export function Setup() {
             options={[{ value: Arm.LEFT, label: "Left" }, { value: Arm.RIGHT, label: "Right" }]} />
           <Segmented className="span4" label="Ultrasound target" value={m.targetSite} onChange={(v) => set({ targetSite: v })}
             options={[{ value: TargetSite.FOREARM, label: "Forearm", sub: "preferred" }, { value: TargetSite.CUBITAL_TUNNEL, label: "Cubital tunnel" }]} />
+          {/* The transducer sets the carrier and the exposure calibration for the session. */}
+          <Segmented className="span6" label="Transducer fitted" columns={Math.max(1, capabilities?.transducers.length ?? 1)} value={m.transducerId}
+            onChange={(v) => set({ transducerId: v })}
+            options={(capabilities?.transducers ?? []).map((t) => ({ value: t.transducerId, label: t.model, sub: `${t.manufacturer} · ${transducerSummary(t)}` }))} />
           <Stepper className="span3" label="Nerve depth from imaging" value={m.nerveDepthMm === undefined ? "—" : m.nerveDepthMm.toFixed(1)} unit="mm"
             onDec={() => set({ nerveDepthMm: Math.max(1, (m.nerveDepthMm ?? 8) - 0.5) })} onInc={() => set({ nerveDepthMm: (m.nerveDepthMm ?? 7.5) + 0.5 })} />
           <Segmented className="span3" label="Condition order" value={m.conditionOrder} onChange={(v) => set({ conditionOrder: v })}

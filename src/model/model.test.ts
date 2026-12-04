@@ -10,7 +10,7 @@ import { envelopeAt, waveform } from "./waveform.js";
 const base = (): Program =>
   create(ProgramSchema, {
     stimulation: {
-      ultrasound: { output: UltrasoundOutput.ON, frequencyHz: 500_000, amplitudePermille: 600, pulseDurationUs: 10_000,
+      ultrasound: { output: UltrasoundOutput.ON, frequencyHz: 900_000, amplitudePermille: 600, pulseDurationUs: 10_000,
         envelope: { case: "tukey", value: { rampPermille: 100 } } },
       electrical: { output: ElectricalOutput.ON, amplitudeUa: 6_000, pulseWidthUs: 200,
         shape: { case: "biphasicSymmetric", value: {} } },

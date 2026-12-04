@@ -1,5 +1,6 @@
 import { useRig } from "../api/rig.js";
 import { Arm } from "../gen/antinode/trial/v1/session_pb.js";
+import { fittedTransducer } from "../model/program.js";
 import darkLogo from "../brand/antinode-lockup-horizontal-dark.svg";
 import lightLogo from "../brand/antinode-lockup-horizontal-light.svg";
 
@@ -13,7 +14,7 @@ const ROUTES: { id: Route; name: string }[] = [
 ];
 
 export function Header({ route }: { route: Route }) {
-  const { info, session, status, control, link } = useRig();
+  const { info, session, capabilities, status, control, link } = useRig();
   const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
   const chain = status?.safetyChain;
   const m = session?.metadata;
@@ -21,7 +22,7 @@ export function Header({ route }: { route: Route }) {
     <header className="topbar">
       <img src={dark ? darkLogo : lightLogo} alt="antinode" />
       <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-        <span className="eyebrow">{info?.rigName ?? "Connecting…"}</span>
+        <span className="eyebrow">{info ? [info.rigName, fittedTransducer(capabilities, session)?.model].filter(Boolean).join(" · ") : "Connecting…"}</span>
         <span className="mono" style={{ fontSize: 13, whiteSpace: "nowrap" }}>
           {m ? `${m.participantCode} · session ${m.sessionNumber} · ${m.arm === Arm.LEFT ? "left" : "right"} arm` : "No session"}
         </span>

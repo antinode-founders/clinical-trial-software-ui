@@ -15,7 +15,7 @@ import {
   RectangularEnvelopeSchema, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
 } from "../../gen/antinode/trial/v1/program_pb.js";
 import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle } from "../../components/controls.js";
-import { changedTiers, copy, edited, fmt, same, stepList, stepRange } from "../../model/program.js";
+import { changedTiers, copy, edited, fittedTransducer, fmt, same, stepList, stepRange } from "../../model/program.js";
 import { waveform } from "../../model/waveform.js";
 
 type Tier = "stim" | "meas" | "proc" | "ranges";
@@ -97,6 +97,7 @@ export function ProgramPanel() {
   if (!draft || !caps) return <section className="panel" style={{ flex: "0 0 440px" }}>Loading program…</section>;
 
   const set = (edit: (d: Program) => void) => setDraft(edited(draft, edit));
+  const fitted = fittedTransducer(caps, session);
   const us = draft.stimulation!.ultrasound!;
   const el = draft.stimulation!.electrical!;
   const tim = draft.stimulation!.timing!;
@@ -124,8 +125,9 @@ export function ProgramPanel() {
           {tier === "stim" && sub.stim === "us" && <>
             <Segmented label="Output" value={us.output} onChange={(v) => set((d) => { d.stimulation!.ultrasound!.output = v; })}
               options={[{ value: UltrasoundOutput.ON, label: "On" }, { value: UltrasoundOutput.SHAM, label: "Sham", sub: "blinded control" }]} />
-            <Segmented label="Frequency" value={us.frequencyHz} onChange={(v) => set((d) => { d.stimulation!.ultrasound!.frequencyHz = v; })}
-              options={caps.ultrasoundFrequenciesHz.map((hz) => ({ value: hz, label: fmt.mhz(hz), sub: "MHz" }))} />
+            {/* The carrier is the fitted transducer's, chosen at set-up; it is shown, not chosen, here. */}
+            <Segmented label="Frequency" value={us.frequencyHz} onChange={() => undefined}
+              options={[{ value: us.frequencyHz, label: fmt.mhz(us.frequencyHz), sub: `MHz${fitted ? ` · ${fitted.model}` : ""}` }]} />
             <Stepper className="span2" label="Amplitude" value={fmt.percent(us.amplitudePermille)} unit="% drive"
               onDec={() => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, -1); })}
               onInc={() => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, 1, ranges.maxUltrasoundAmplitudePermille); })}

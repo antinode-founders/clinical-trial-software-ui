@@ -2,7 +2,17 @@
 // these helpers convert only for display.
 import { clone, equals } from "@bufbuild/protobuf";
 
-import { ProgramSchema, type IntRange, type Program } from "../gen/antinode/trial/v1/program_pb.js";
+import { ProgramSchema, type Capabilities, type IntRange, type Program, type Transducer } from "../gen/antinode/trial/v1/program_pb.js";
+import type { Session } from "../gen/antinode/trial/v1/session_pb.js";
+
+/** The transducer fitted for a session, from the backend's catalogue. */
+export const fittedTransducer = (caps?: Capabilities, session?: Session): Transducer | undefined =>
+  caps?.transducers.find((t) => t.transducerId === session?.metadata?.transducerId);
+
+/** "0.9 MHz · focus 15 mm", leaving out what the datasheet does not give. */
+export const transducerSummary = (t: Transducer): string =>
+  [`${t.frequencyHz / 1e6} MHz`, t.radiusOfCurvatureMm !== undefined && `focus ${t.radiusOfCurvatureMm} mm`]
+    .filter(Boolean).join(" · ");
 
 export const copy = (p: Program): Program => clone(ProgramSchema, p);
 export const same = (a: Program, b: Program): boolean => equals(ProgramSchema, a, b);
