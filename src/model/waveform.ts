@@ -59,19 +59,25 @@ export function waveform(p: Program): Waveform {
   const on = el?.output === ElectricalOutput.ON;
   const h = on ? Math.min(AMP, Math.max(4, ((el?.amplitudeUa ?? 0) / 10000) * AMP)) * (el?.polarity === Polarity.ANODIC_FIRST ? -1 : 1) : 0;
   const y1 = MID + h, y2 = MID - h;
+  // The gap is drawn to the same (stretched) scale as the pulse width.
+  const gapWidth = (gapUs: number) => (el?.pulseWidthUs ? (gapUs / el.pulseWidthUs) * w : 0);
   let pts: [number, number][];
   switch (el?.shape.case) {
     case "monophasic":
       pts = [[0, MID], [sx, MID], [sx, y1], [sx + w, y1], [sx + w, MID], [W, MID]];
       break;
     case "biphasicAsymmetric": {
+      // Preview only: a ratio the backend would refuse (below 1) is drawn as 1.
       const ratio = Math.max(1, el.shape.value.widthRatio);
       const y3 = MID - h / ratio;
-      pts = [[0, MID], [sx, MID], [sx, y1], [sx + w, y1], [sx + w, y3], [sx + w * (1 + ratio), y3], [sx + w * (1 + ratio), MID], [W, MID]];
+      const g = sx + w + gapWidth(el.shape.value.interphaseGapUs);
+      pts = [[0, MID], [sx, MID], [sx, y1], [sx + w, y1], [sx + w, MID], [g, MID], [g, y3], [g + w * ratio, y3], [g + w * ratio, MID], [W, MID]];
       break;
     }
-    default:
-      pts = [[0, MID], [sx, MID], [sx, y1], [sx + w, y1], [sx + w, y2], [sx + 2 * w, y2], [sx + 2 * w, MID], [W, MID]];
+    default: {
+      const g = sx + w + gapWidth(el?.shape.case === "biphasicSymmetric" ? el.shape.value.interphaseGapUs : 0);
+      pts = [[0, MID], [sx, MID], [sx, y1], [sx + w, y1], [sx + w, MID], [g, MID], [g, y2], [g + w, y2], [g + w, MID], [W, MID]];
+    }
   }
 
   return {

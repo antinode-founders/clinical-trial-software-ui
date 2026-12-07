@@ -172,16 +172,43 @@ export function ProgramPanel() {
                 onChange: (v) => set((d) => { d.stimulation!.electrical!.amplitudeUa = v; }) }} />
             <Segmented className="span2" label="Pulse shape" value={el.shape.case}
               onChange={(v) => set((d) => {
+                // The gap carries over between the two biphasic shapes.
+                const gap = el.shape.case === "biphasicSymmetric" || el.shape.case === "biphasicAsymmetric" ? el.shape.value.interphaseGapUs : 0;
+                const ratio = el.shape.case === "biphasicAsymmetric" ? el.shape.value.widthRatio : 4;
                 d.stimulation!.electrical!.shape =
                   v === "monophasic" ? { case: "monophasic", value: create(MonophasicPulseSchema) }
-                  : v === "biphasicAsymmetric" ? { case: "biphasicAsymmetric", value: create(BiphasicAsymmetricPulseSchema, { widthRatio: 4 }) }
-                  : { case: "biphasicSymmetric", value: create(BiphasicSymmetricPulseSchema) };
+                  : v === "biphasicAsymmetric" ? { case: "biphasicAsymmetric", value: create(BiphasicAsymmetricPulseSchema, { widthRatio: ratio, interphaseGapUs: gap }) }
+                  : { case: "biphasicSymmetric", value: create(BiphasicSymmetricPulseSchema, { interphaseGapUs: gap }) };
               })}
               options={[
                 { value: "monophasic", label: "Monophasic", icon: <ShapeIcon d={SHAPES.monophasic} color={ST} /> },
                 { value: "biphasicSymmetric", label: "Biphasic", icon: <ShapeIcon d={SHAPES.biphasic} color={ST} /> },
-                { value: "biphasicAsymmetric", label: "Asymmetric", sub: "1 : 4", icon: <ShapeIcon d={SHAPES.asymmetric} color={ST} /> },
+                { value: "biphasicAsymmetric", label: "Asymmetric",
+                  sub: `1 : ${el.shape.case === "biphasicAsymmetric" ? el.shape.value.widthRatio : 4}`,
+                  icon: <ShapeIcon d={SHAPES.asymmetric} color={ST} /> },
               ]} />
+            {(el.shape.case === "biphasicSymmetric" || el.shape.case === "biphasicAsymmetric") && (() => {
+              const shape = el.shape;
+              const gap = shape.value.interphaseGapUs;
+              const setGap = (by: -1 | 1) => set((d) => {
+                const s = d.stimulation!.electrical!.shape;
+                if (s.case === "biphasicSymmetric" || s.case === "biphasicAsymmetric") s.value.interphaseGapUs = stepRange(caps.stimulusInterphaseGapUs, gap, by);
+              });
+              return <>
+                <Stepper label="Interphase gap" value={String(gap)} unit="µs" onDec={() => setGap(-1)} onInc={() => setGap(1)}
+                  canDec={gap > Number(caps.stimulusInterphaseGapUs?.min ?? 0)} canInc={gap < Number(caps.stimulusInterphaseGapUs?.max ?? 0)} />
+                {shape.case === "biphasicAsymmetric" ? (() => {
+                  const ratio = shape.value.widthRatio;
+                  const setRatio = (by: -1 | 1) => set((d) => {
+                    const s = d.stimulation!.electrical!.shape;
+                    if (s.case === "biphasicAsymmetric") s.value.widthRatio = stepRange(caps.stimulusWidthRatio, ratio, by);
+                  });
+                  return <Stepper label="Width ratio" value={`1 : ${ratio}`}
+                    onDec={() => setRatio(-1)} onInc={() => setRatio(1)}
+                    canDec={ratio > Number(caps.stimulusWidthRatio?.min ?? 0)} canInc={ratio < Number(caps.stimulusWidthRatio?.max ?? 0)} />;
+                })() : <div />}
+              </>;
+            })()}
             <Segmented className="span2" label="Polarity" value={el.polarity} onChange={(v) => set((d) => { d.stimulation!.electrical!.polarity = v; })}
               options={[
                 { value: Polarity.CATHODIC_FIRST, label: "Cathodic first", icon: <ShapeIcon d={SHAPES.cathodicFirst} color={ST} /> },
