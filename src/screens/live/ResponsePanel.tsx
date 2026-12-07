@@ -19,6 +19,9 @@ export function ResponsePanel() {
   const [sweeps, setSweeps] = useState<Record<string, Sweep[]>>({});
   const [measures, setMeasures] = useState<Record<string, ChannelMeasure>>({});
   const [message, setMessage] = useState("");
+  // When the stimulator was last auto-zeroed; what it reported goes into the session notes.
+  const [zeroed, setZeroed] = useState<{ at: string; result: string }>();
+  const [zeroing, setZeroing] = useState(false);
   const sid = session?.sessionId ?? "";
 
   useStream((signal) => (sid ? api.data.streamSweeps({ sessionId: sid, decimation: 2 }, { signal }) : null),
@@ -52,6 +55,16 @@ export function ResponsePanel() {
             trial {String(status?.currentTrial ?? 0n)} · last {KEEP} sweeps
           </span>
           {state === StimulationState.HARDWARE_STOPPED && <span className="tag bad">Stopped in hardware</span>}
+          {zeroed && <span className="mono muted" style={{ fontSize: 12 }} title={zeroed.result}>zeroed {zeroed.at}</span>}
+          <button type="button" className="btn" disabled={!control.held || !sid || zeroing}
+            onClick={async () => {
+              setZeroing(true);
+              await act(async () => {
+                const r = await api.stimulation.zeroStimulator({ sessionId: sid });
+                setZeroed({ at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }), result: r.result });
+              });
+              setZeroing(false);
+            }}>{zeroing ? "Zeroing…" : "Zero stimulator"}</button>
           {running
             ? <button type="button" className="btn" disabled={!control.held} onClick={() => act(() => api.stimulation.pauseStimulation({ sessionId: sid }))}>Pause stimulation</button>
             : <button type="button" className="btn primary" disabled={!control.held || !sid} onClick={() => act(() => api.stimulation.startStimulation({ sessionId: sid }))}>Start stimulation</button>}
