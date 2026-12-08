@@ -44,6 +44,9 @@ describe("program editing", () => {
     expect(stepList([100, 200, 500], 500, 1)).toBe(500);
     expect(stepRange({ min: 0n, max: 10_000n, step: 100n } as never, 9_950, 1)).toBe(10_000);
     expect(stepRange({ min: 0n, max: 10_000n, step: 100n } as never, 6_000, 1, 6_000)).toBe(6_000);
+    // The operating range's step size, in place of the resolution.
+    expect(stepRange({ min: 0n, max: 10_000n, step: 100n } as never, 6_300, 1, 10_000, 500)).toBe(6_800);
+    expect(stepRange({ min: 0n, max: 10_000n, step: 100n } as never, 300, -1, undefined, 500)).toBe(0);
   });
 
   it("formats exact integers for display", () => {

@@ -129,8 +129,8 @@ export function ProgramPanel() {
             <Segmented label="Frequency" value={us.frequencyHz} onChange={() => undefined}
               options={[{ value: us.frequencyHz, label: fmt.mhz(us.frequencyHz), sub: `MHz${fitted ? ` · ${fitted.model}` : ""}` }]} />
             <Stepper className="span2" label="Amplitude" value={fmt.percent(us.amplitudePermille)} unit="% drive"
-              onDec={() => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, -1); })}
-              onInc={() => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, 1, ranges.maxUltrasoundAmplitudePermille); })}
+              onDec={() => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, -1, undefined, ranges.ultrasoundAmplitudeStepPermille); })}
+              onInc={() => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, 1, ranges.maxUltrasoundAmplitudePermille, ranges.ultrasoundAmplitudeStepPermille); })}
               canInc={us.amplitudePermille < ranges.maxUltrasoundAmplitudePermille}
               slider={{ min: 0, max: ranges.maxUltrasoundAmplitudePermille, step: Number(caps.ultrasoundAmplitudePermille?.step ?? 10), value: us.amplitudePermille,
                 onChange: (v) => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = v; }) }} />
@@ -165,8 +165,8 @@ export function ProgramPanel() {
               onDec={() => set((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, -1); })}
               onInc={() => set((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, 1); })} />
             <Stepper className="span2" label="Amplitude" value={fmt.mA(el.amplitudeUa)} unit="mA"
-              onDec={() => set((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, -1); })}
-              onInc={() => set((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, 1, ranges.maxStimulusCurrentUa); })}
+              onDec={() => set((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, -1, undefined, ranges.stimulusCurrentStepUa); })}
+              onInc={() => set((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, 1, ranges.maxStimulusCurrentUa, ranges.stimulusCurrentStepUa); })}
               canInc={el.amplitudeUa < ranges.maxStimulusCurrentUa}
               slider={{ min: 0, max: ranges.maxStimulusCurrentUa, step: Number(caps.stimulusAmplitudeUa?.step ?? 100), value: el.amplitudeUa,
                 onChange: (v) => set((d) => { d.stimulation!.electrical!.amplitudeUa = v; }) }} />
@@ -233,13 +233,24 @@ export function ProgramPanel() {
             <Stepper className="span2" label="Max ultrasound amplitude" value={fmt.percent(ranges.maxUltrasoundAmplitudePermille)} unit="% drive"
               onDec={() => set((d) => { d.ranges!.maxUltrasoundAmplitudePermille = Math.max(0, ranges.maxUltrasoundAmplitudePermille - 50); })}
               onInc={() => set((d) => { d.ranges!.maxUltrasoundAmplitudePermille = Math.min(Number(caps.ultrasoundAmplitudePermille?.max ?? 1000), ranges.maxUltrasoundAmplitudePermille + 50); })} />
+            <Stepper label="Ultrasound step" value={fmt.percent(ranges.ultrasoundAmplitudeStepPermille)} unit="% drive"
+              onDec={() => set((d) => { d.ranges!.ultrasoundAmplitudeStepPermille = stepRange(caps.ultrasoundAmplitudeStepPermille, ranges.ultrasoundAmplitudeStepPermille, -1); })}
+              onInc={() => set((d) => { d.ranges!.ultrasoundAmplitudeStepPermille = stepRange(caps.ultrasoundAmplitudeStepPermille, ranges.ultrasoundAmplitudeStepPermille, 1); })} />
+            <RampToggle on={ranges.rampUltrasoundAmplitude} onChange={(on) => set((d) => { d.ranges!.rampUltrasoundAmplitude = on; })}
+              each={`${fmt.percent(Number(caps.ultrasoundAmplitudePermille?.step ?? 10))} % per trial`} />
             <Stepper className="span2" label="Max stimulus current" value={fmt.mA(ranges.maxStimulusCurrentUa)} unit="mA"
               onDec={() => set((d) => { d.ranges!.maxStimulusCurrentUa = Math.max(500, ranges.maxStimulusCurrentUa - 500); })}
               onInc={() => set((d) => { d.ranges!.maxStimulusCurrentUa = Math.min(Number(caps.stimulusAmplitudeUa?.max ?? 10000), ranges.maxStimulusCurrentUa + 500); })} />
+            <Stepper label="Stimulus current step" value={fmt.mA(ranges.stimulusCurrentStepUa)} unit="mA"
+              onDec={() => set((d) => { d.ranges!.stimulusCurrentStepUa = stepRange(caps.stimulusCurrentStepUa, ranges.stimulusCurrentStepUa, -1); })}
+              onInc={() => set((d) => { d.ranges!.stimulusCurrentStepUa = stepRange(caps.stimulusCurrentStepUa, ranges.stimulusCurrentStepUa, 1); })} />
+            <RampToggle on={ranges.rampStimulusCurrent} onChange={(on) => set((d) => { d.ranges!.rampStimulusCurrent = on; })}
+              each={`${fmt.mA(Number(caps.stimulusAmplitudeUa?.step ?? 100))} mA per trial`} />
             <Stepper className="span2" label="Max repetition rate" value={fmt.hzFromPeriod(ranges.minRepetitionPeriodUs)} unit="Hz"
               onDec={() => set((d) => { d.ranges!.minRepetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), ranges.minRepetitionPeriodUs, -1); })}
               onInc={() => set((d) => { d.ranges!.minRepetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), ranges.minRepetitionPeriodUs, 1); })} />
-            <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>Operating ranges narrow what the controls allow this session. They never go past the safety limits.</p>
+            <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>Operating ranges narrow what the controls allow this session. They never go past the safety limits.
+              A step is how far one press of + or − moves the amplitude. With ramping on, a change reaches the new amplitude a little each trial.</p>
           </>}
           {tier === "ranges" && sub.ranges === "safety" && <SafetyLimitsList />}
         </div>
@@ -265,6 +276,16 @@ export function ProgramPanel() {
           onClick={() => void apply()}>{control.held ? "Apply" : "Not in control"}</button>
       </div>
     </section>
+  );
+}
+
+/** Ramping between steps, beside its step size. */
+function RampToggle({ on, onChange, each }: { on: boolean; onChange: (on: boolean) => void; each: string }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div className="clabel"><span>Ramp between steps</span></div>
+      <Toggle on={on} onChange={onChange}>{on ? "On" : "Off"}<br /><span className="muted" style={{ fontSize: 11 }}>{on ? each : "changes at once"}</span></Toggle>
+    </div>
   );
 }
 

@@ -42,11 +42,11 @@ export function stepList<T extends number>(list: readonly T[], value: T, by: -1 
   return list[Math.min(list.length - 1, Math.max(0, i + by))];
 }
 
-/** Steps an integer within a capability range. */
-export function stepRange(range: IntRange | undefined, value: number, by: -1 | 1, max?: number): number {
+/** Steps an integer within a capability range, by the range's step or a multiple of it. */
+export function stepRange(range: IntRange | undefined, value: number, by: -1 | 1, max?: number, step?: number): number {
   if (!range) return value;
   const hi = Math.min(Number(range.max), max ?? Infinity);
-  return Math.min(hi, Math.max(Number(range.min), value + by * Number(range.step)));
+  return Math.min(hi, Math.max(Number(range.min), value + by * (step || Number(range.step))));
 }
 
 export const fmt = {
