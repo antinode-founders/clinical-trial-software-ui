@@ -15,7 +15,8 @@ const KEEP = 8;
 const COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-4)", "var(--series-3)"];
 
 export function ResponsePanel() {
-  const { session, program, status, control } = useRig();
+  const rig = useRig();
+  const { session, program, status, control } = rig;
   const [sweeps, setSweeps] = useState<Record<string, Sweep[]>>({});
   const [measures, setMeasures] = useState<Record<string, ChannelMeasure>>({});
   const [message, setMessage] = useState("");
@@ -67,7 +68,7 @@ export function ResponsePanel() {
             }}>{zeroing ? "Zeroing…" : "Zero stimulator"}</button>
           {running
             ? <button type="button" className="btn" disabled={!control.held} onClick={() => act(() => api.stimulation.pauseStimulation({ sessionId: sid }))}>Pause stimulation</button>
-            : <button type="button" className="btn primary" disabled={!control.held || !sid} onClick={() => act(() => api.stimulation.startStimulation({ sessionId: sid }))}>Start stimulation</button>}
+            : <button type="button" className="btn primary" disabled={!control.held || !sid} onClick={() => act(async () => { await api.stimulation.startStimulation({ sessionId: sid }); await rig.refreshProgram(); })}>Start stimulation</button>}
         </div>
       </div>
       {message && <div className="notice warn" role="status">{message}</div>}
