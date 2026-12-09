@@ -178,13 +178,14 @@ export function ProgramPanel() {
                   : v === "biphasicAsymmetric" ? { case: "biphasicAsymmetric", value: create(BiphasicAsymmetricPulseSchema, { widthRatio: ratio, interphaseGapUs: gap }) }
                   : { case: "biphasicSymmetric", value: create(BiphasicSymmetricPulseSchema, { interphaseGapUs: gap }) };
               })}
+              // Only the shapes the backend offers: charge-balanced ones (REQ-0035).
               options={[
-                { value: "monophasic", label: "Monophasic", icon: <ShapeIcon d={SHAPES.monophasic} color={ST} /> },
-                { value: "biphasicSymmetric", label: "Biphasic", icon: <ShapeIcon d={SHAPES.biphasic} color={ST} /> },
-                { value: "biphasicAsymmetric", label: "Asymmetric",
+                { value: "monophasic", field: "monophasic", label: "Monophasic", icon: <ShapeIcon d={SHAPES.monophasic} color={ST} /> },
+                { value: "biphasicSymmetric", field: "biphasic_symmetric", label: "Biphasic", icon: <ShapeIcon d={SHAPES.biphasic} color={ST} /> },
+                { value: "biphasicAsymmetric", field: "biphasic_asymmetric", label: "Asymmetric",
                   sub: `1 : ${el.shape.case === "biphasicAsymmetric" ? el.shape.value.widthRatio : 4}`,
                   icon: <ShapeIcon d={SHAPES.asymmetric} color={ST} /> },
-              ]} />
+              ].filter((o) => caps.stimulusShapes.includes(o.field)).map(({ field: _, ...o }) => o)} />
             {(el.shape.case === "biphasicSymmetric" || el.shape.case === "biphasicAsymmetric") && (() => {
               const shape = el.shape;
               const gap = shape.value.interphaseGapUs;
