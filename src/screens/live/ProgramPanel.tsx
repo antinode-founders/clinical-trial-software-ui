@@ -167,9 +167,7 @@ export function ProgramPanel() {
             <Stepper className="span2" label="Amplitude" value={fmt.mA(el.amplitudeUa)} unit="mA"
               onDec={() => set((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, -1, undefined, ranges.stimulusCurrentStepUa); })}
               onInc={() => set((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, 1, ranges.maxStimulusCurrentUa, ranges.stimulusCurrentStepUa); })}
-              canInc={el.amplitudeUa < ranges.maxStimulusCurrentUa}
-              slider={{ min: 0, max: ranges.maxStimulusCurrentUa, step: Number(caps.stimulusAmplitudeUa?.step ?? 100), value: el.amplitudeUa,
-                onChange: (v) => set((d) => { d.stimulation!.electrical!.amplitudeUa = v; }) }} />
+              canInc={el.amplitudeUa < ranges.maxStimulusCurrentUa} />
             <Segmented className="span2" label="Pulse shape" value={el.shape.case}
               onChange={(v) => set((d) => {
                 // The gap carries over between the two biphasic shapes.
@@ -245,12 +243,18 @@ export function ProgramPanel() {
               onDec={() => set((d) => { d.ranges!.stimulusCurrentStepUa = stepRange(caps.stimulusCurrentStepUa, ranges.stimulusCurrentStepUa, -1); })}
               onInc={() => set((d) => { d.ranges!.stimulusCurrentStepUa = stepRange(caps.stimulusCurrentStepUa, ranges.stimulusCurrentStepUa, 1); })} />
             <RampToggle on={ranges.rampStimulusCurrent} onChange={(on) => set((d) => { d.ranges!.rampStimulusCurrent = on; })}
-              each={`${fmt.mA(Number(caps.stimulusAmplitudeUa?.step ?? 100))} mA per trial`} />
+              each={ranges.stimulusRampUaPerS ? `${fmt.mA(ranges.stimulusRampUaPerS)} mA/s` : `${fmt.mA(Number(caps.stimulusAmplitudeUa?.step ?? 100))} mA per trial`} />
+            {ranges.rampStimulusCurrent && caps.stimulusRampUaPerS && (
+              <Stepper className="span2" label="Stimulus ramp rate" value={ranges.stimulusRampUaPerS ? fmt.mA(ranges.stimulusRampUaPerS) : "—"} unit="mA/s"
+                onDec={() => set((d) => { d.ranges!.stimulusRampUaPerS = stepRange(caps.stimulusRampUaPerS, ranges.stimulusRampUaPerS || Number(caps.stimulusRampUaPerS!.min), -1); })}
+                onInc={() => set((d) => { d.ranges!.stimulusRampUaPerS = stepRange(caps.stimulusRampUaPerS, ranges.stimulusRampUaPerS || Number(caps.stimulusRampUaPerS!.min), 1); })}
+                canDec={ranges.stimulusRampUaPerS > caps.stimulusRampUaPerS.min} canInc={ranges.stimulusRampUaPerS < caps.stimulusRampUaPerS.max} />
+            )}
             <Stepper className="span2" label="Max repetition rate" value={fmt.hzFromPeriod(ranges.minRepetitionPeriodUs)} unit="Hz"
               onDec={() => set((d) => { d.ranges!.minRepetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), ranges.minRepetitionPeriodUs, -1); })}
               onInc={() => set((d) => { d.ranges!.minRepetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), ranges.minRepetitionPeriodUs, 1); })} />
             <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>Operating ranges narrow what the controls allow this session. They never go past the safety limits.
-              A step is how far one press of + or − moves the amplitude. With ramping on, a change reaches the new amplitude a little each trial.</p>
+              A step is how far one press of + or − moves the amplitude. With ramping on, a change reaches the new amplitude a little each trial: the stimulus current at its ramp rate.</p>
           </>}
           {tier === "ranges" && sub.ranges === "safety" && <SafetyLimitsList />}
         </div>

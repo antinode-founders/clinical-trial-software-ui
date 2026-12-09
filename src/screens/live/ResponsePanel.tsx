@@ -56,6 +56,7 @@ export function ResponsePanel() {
             trial {String(status?.currentTrial ?? 0n)} · last {KEEP} sweeps
           </span>
           {state === StimulationState.HARDWARE_STOPPED && <span className="tag bad">Stopped in hardware</span>}
+          {state === StimulationState.FAULT_STOPPED && <span className="tag bad">Stopped by the rig</span>}
           {zeroed && <span className="mono muted" style={{ fontSize: 12 }} title={zeroed.result}>zeroed {zeroed.at}</span>}
           <button type="button" className="btn" disabled={!control.held || !sid || zeroing}
             onClick={async () => {
