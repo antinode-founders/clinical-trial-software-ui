@@ -1,7 +1,7 @@
 // The program in four tiers. Every change is checked by the backend as it is
 // made; nothing reaches the rig until it is applied, and a program that would
 // break a limit is refused whole.
-import { create } from "@bufbuild/protobuf";
+import { create, toBinary } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -9,12 +9,12 @@ import { api } from "../../api/client.js";
 import { useRig } from "../../api/rig.js";
 import type { LimitViolation } from "../../gen/antinode/trial/v1/common_pb.js";
 import {
-  AmplitudeMethod, ArtefactBlankingSchema, ArtefactTemplateSubtractionSchema, Baseline, BandPassFilterSchema,
-  BiphasicAsymmetricPulseSchema, BiphasicSymmetricPulseSchema, ElectricalOutput, HannEnvelopeSchema, LatencyMethod,
+  type AmplifierFilterShape, AmplitudeMethod, ArtefactBlankingSchema, ArtefactTemplateSubtractionSchema, Baseline, BandPassFilterSchema,
+  BiphasicAsymmetricPulseSchema, BiphasicSymmetricPulseSchema, ElectricalOutput, FilterFamily, HannEnvelopeSchema, LatencyMethod,
   MonophasicPulseSchema, NoArtefactRemovalSchema, NoFilterSchema, NotchFilterSchema, Polarity,
-  RectangularEnvelopeSchema, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
+  ProgramSchema, RectangularEnvelopeSchema, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
 } from "../../gen/antinode/trial/v1/program_pb.js";
-import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle } from "../../components/controls.js";
+import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle, WhyContext, type Act } from "../../components/controls.js";
 import { changedTiers, copy, edited, fittedTransducer, fmt, same, stepList, stepRange } from "../../model/program.js";
 import { waveform } from "../../model/waveform.js";
 
@@ -25,6 +25,7 @@ const TIERS: { id: Tier; n: string; name: string; subs: { id: string; name: stri
   { id: "proc", n: "3", name: "Processing", subs: [{ id: "win", name: "Windows" }, { id: "meas", name: "Measures" }, { id: "filt", name: "Filtering" }] },
   { id: "ranges", n: "4", name: "Limits", subs: [{ id: "ops", name: "Operating ranges" }, { id: "safety", name: "Safety limits" }] },
 ];
+const TIER_FIELD: Record<Tier, string> = { stim: "stimulation", meas: "measurement", proc: "processing", ranges: "ranges" };
 const US = "var(--series-1)";
 const ST = "var(--series-2)";
 
@@ -39,6 +40,9 @@ export function ProgramPanel() {
   const [check, setCheck] = useState<{ violations: LimitViolation[]; exposure?: ExposureMetrics; error?: string }>({ violations: [] });
   const [live, setLive] = useState(false);
   const [message, setMessage] = useState("");
+  const [why, setWhy] = useState("");
+  const checks = useProgramChecks(session?.sessionId ?? "", applied);
+  useEffect(() => setWhy(""), [draft]);
 
   // Follow the applied program unless the operator is part-way through a change.
   useEffect(() => {
@@ -97,6 +101,14 @@ export function ProgramPanel() {
   if (!draft || !caps) return <section className="panel" style={{ flex: "0 0 440px" }}>Loading program…</section>;
 
   const set = (edit: (d: Program) => void) => setDraft(edited(draft, edit));
+  /** A change a control would make, with whether the backend would accept it (REQ-0045). */
+  const act = (edit: (d: Program) => void): Act => {
+    const candidate = edited(draft, edit);
+    const f = (() => set(edit)) as Act;
+    f.noop = same(candidate, draft);
+    if (!f.noop) f.blocked = checks.ask(candidate);
+    return f;
+  };
   const fitted = fittedTransducer(caps, session);
   const us = draft.stimulation!.ultrasound!;
   const el = draft.stimulation!.electrical!;
@@ -105,13 +117,19 @@ export function ProgramPanel() {
   const wave = waveform(draft);
 
   return (
+    <WhyContext.Provider value={setWhy}>
     <section className="panel" aria-labelledby="h-prog" style={{ flex: "0 0 440px", display: "flex", flexDirection: "column", gap: 8 }}>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+      <div className="slots" aria-label="Program state">
         <h2 id="h-prog">Program</h2>
-        <span className="mono" style={{ fontSize: 11.5, color: pending.length ? "var(--accent)" : "var(--muted)" }}>
-          {pending.length ? `preview · ${pending.join(", ")} not applied` : `revision ${applied?.revision ?? ""} running`}
-          {check.exposure && ` · I_SPTA ${fmt.num(check.exposure.isptaWaterMwPerCm2, 0)} · MI ${fmt.num(check.exposure.mechanicalIndex)}`}
+        <span className="slot mono" style={{ width: "10ch", color: pending.length ? "var(--accent)" : "var(--muted)" }}>
+          {pending.length ? "preview" : `rev ${applied?.revision ?? ""}`}
         </span>
+        <span className="slot tierdots" title="Tiers changed but not applied">
+          {TIERS.map((x) => <span key={x.id} className={pending.includes(TIER_FIELD[x.id]) ? "on" : ""}>{x.n}</span>)}
+        </span>
+        <span className="spacer" />
+        <span className="slot mono muted" style={{ width: "12ch", textAlign: "right" }}>I_SPTA {check.exposure ? fmt.num(check.exposure.isptaWaterMwPerCm2, 0) : "—"}</span>
+        <span className="slot mono muted" style={{ width: "8ch", textAlign: "right" }}>MI {check.exposure ? fmt.num(check.exposure.mechanicalIndex) : "—"}</span>
       </div>
 
       <WaveformPreview wave={wave} />
@@ -123,29 +141,27 @@ export function ProgramPanel() {
       <div style={{ flex: "1 1 0", minHeight: 0, overflowY: "auto", padding: "4px 2px 0" }}>
         <div className="controls">
           {tier === "stim" && sub.stim === "us" && <>
-            <Segmented label="Output" value={us.output} onChange={(v) => set((d) => { d.stimulation!.ultrasound!.output = v; })}
+            <Segmented label="Output" value={us.output} pick={(v) => act((d) => { d.stimulation!.ultrasound!.output = v; })}
               options={[{ value: UltrasoundOutput.ON, label: "On" }, { value: UltrasoundOutput.SHAM, label: "Sham", sub: "blinded control" }]} />
             {/* The carrier is the fitted transducer's, chosen at set-up; it is shown, not chosen, here. */}
             <Segmented label="Frequency" value={us.frequencyHz} onChange={() => undefined}
               options={[{ value: us.frequencyHz, label: fmt.mhz(us.frequencyHz), sub: `MHz${fitted ? ` · ${fitted.model}` : ""}` }]} />
             <Stepper className="span2" label="Amplitude" value={fmt.percent(us.amplitudePermille)} unit="% drive"
-              onDec={() => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, -1, undefined, ranges.ultrasoundAmplitudeStepPermille); })}
-              onInc={() => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, 1, ranges.maxUltrasoundAmplitudePermille, ranges.ultrasoundAmplitudeStepPermille); })}
-              canInc={us.amplitudePermille < ranges.maxUltrasoundAmplitudePermille}
-              slider={{ min: 0, max: ranges.maxUltrasoundAmplitudePermille, step: Number(caps.ultrasoundAmplitudePermille?.step ?? 10), value: us.amplitudePermille,
-                onChange: (v) => set((d) => { d.stimulation!.ultrasound!.amplitudePermille = v; }) }} />
+              onDec={act((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, -1, undefined, ranges.ultrasoundAmplitudeStepPermille); })}
+              onInc={act((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, 1, ranges.maxUltrasoundAmplitudePermille, ranges.ultrasoundAmplitudeStepPermille); })}
+              canInc={us.amplitudePermille < ranges.maxUltrasoundAmplitudePermille} />
             <Stepper label="Pulse duration" value={fmt.ms(us.pulseDurationUs)} unit="ms"
-              onDec={() => set((d) => { d.stimulation!.ultrasound!.pulseDurationUs = stepRange(caps.ultrasoundPulseDurationUs, us.pulseDurationUs, -1); })}
-              onInc={() => set((d) => { d.stimulation!.ultrasound!.pulseDurationUs = stepRange(caps.ultrasoundPulseDurationUs, us.pulseDurationUs, 1); })} />
+              onDec={act((d) => { d.stimulation!.ultrasound!.pulseDurationUs = stepRange(caps.ultrasoundPulseDurationUs, us.pulseDurationUs, -1); })}
+              onInc={act((d) => { d.stimulation!.ultrasound!.pulseDurationUs = stepRange(caps.ultrasoundPulseDurationUs, us.pulseDurationUs, 1); })} />
             {us.envelope.case === "tukey" && (() => {
               const ramp = us.envelope.value.rampPermille;
-              const setRamp = (r: number) => set((d) => { d.stimulation!.ultrasound!.envelope = { case: "tukey", value: create(TukeyEnvelopeSchema, { rampPermille: r }) }; });
+              const setRamp = (r: number) => act((d) => { d.stimulation!.ultrasound!.envelope = { case: "tukey", value: create(TukeyEnvelopeSchema, { rampPermille: r }) }; });
               return <Stepper label="Ramp, each end" value={fmt.percent(ramp)} unit="%"
-                onDec={() => setRamp(Math.max(10, ramp - 10))} onInc={() => setRamp(Math.min(500, ramp + 10))} />;
+                onDec={setRamp(Math.max(10, ramp - 10))} onInc={setRamp(Math.min(500, ramp + 10))} />;
             })()}
             {us.envelope.case !== "tukey" && <div />}
             <Segmented className="span2" label="Pulse shape" value={us.envelope.case}
-              onChange={(v) => set((d) => {
+              pick={(v) => act((d) => {
                 d.stimulation!.ultrasound!.envelope =
                   v === "tukey" ? { case: "tukey", value: create(TukeyEnvelopeSchema, { rampPermille: 100 }) }
                   : v === "hann" ? { case: "hann", value: create(HannEnvelopeSchema) }
@@ -159,17 +175,17 @@ export function ProgramPanel() {
           </>}
 
           {tier === "stim" && sub.stim === "el" && <>
-            <Segmented label="Output" value={el.output} onChange={(v) => set((d) => { d.stimulation!.electrical!.output = v; })}
+            <Segmented label="Output" value={el.output} pick={(v) => act((d) => { d.stimulation!.electrical!.output = v; })}
               options={[{ value: ElectricalOutput.ON, label: "On" }, { value: ElectricalOutput.OFF, label: "Off" }]} />
             <Stepper label="Pulse width" value={String(el.pulseWidthUs)} unit="µs"
-              onDec={() => set((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, -1); })}
-              onInc={() => set((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, 1); })} />
+              onDec={act((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, -1); })}
+              onInc={act((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, 1); })} />
             <Stepper className="span2" label="Amplitude" value={fmt.mA(el.amplitudeUa)} unit="mA"
-              onDec={() => set((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, -1, undefined, ranges.stimulusCurrentStepUa); })}
-              onInc={() => set((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, 1, ranges.maxStimulusCurrentUa, ranges.stimulusCurrentStepUa); })}
+              onDec={act((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, -1, undefined, ranges.stimulusCurrentStepUa); })}
+              onInc={act((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, 1, ranges.maxStimulusCurrentUa, ranges.stimulusCurrentStepUa); })}
               canInc={el.amplitudeUa < ranges.maxStimulusCurrentUa} />
             <Segmented className="span2" label="Pulse shape" value={el.shape.case}
-              onChange={(v) => set((d) => {
+              pick={(v) => act((d) => {
                 // The gap carries over between the two biphasic shapes.
                 const gap = el.shape.case === "biphasicSymmetric" || el.shape.case === "biphasicAsymmetric" ? el.shape.value.interphaseGapUs : 0;
                 const ratio = el.shape.case === "biphasicAsymmetric" ? el.shape.value.widthRatio : 4;
@@ -189,26 +205,26 @@ export function ProgramPanel() {
             {(el.shape.case === "biphasicSymmetric" || el.shape.case === "biphasicAsymmetric") && (() => {
               const shape = el.shape;
               const gap = shape.value.interphaseGapUs;
-              const setGap = (by: -1 | 1) => set((d) => {
+              const setGap = (by: -1 | 1) => act((d) => {
                 const s = d.stimulation!.electrical!.shape;
                 if (s.case === "biphasicSymmetric" || s.case === "biphasicAsymmetric") s.value.interphaseGapUs = stepRange(caps.stimulusInterphaseGapUs, gap, by);
               });
               return <>
-                <Stepper label="Interphase gap" value={String(gap)} unit="µs" onDec={() => setGap(-1)} onInc={() => setGap(1)}
+                <Stepper label="Interphase gap" value={String(gap)} unit="µs" onDec={setGap(-1)} onInc={setGap(1)}
                   canDec={gap > Number(caps.stimulusInterphaseGapUs?.min ?? 0)} canInc={gap < Number(caps.stimulusInterphaseGapUs?.max ?? 0)} />
                 {shape.case === "biphasicAsymmetric" ? (() => {
                   const ratio = shape.value.widthRatio;
-                  const setRatio = (by: -1 | 1) => set((d) => {
+                  const setRatio = (by: -1 | 1) => act((d) => {
                     const s = d.stimulation!.electrical!.shape;
                     if (s.case === "biphasicAsymmetric") s.value.widthRatio = stepRange(caps.stimulusWidthRatio, ratio, by);
                   });
                   return <Stepper label="Width ratio" value={`1 : ${ratio}`}
-                    onDec={() => setRatio(-1)} onInc={() => setRatio(1)}
+                    onDec={setRatio(-1)} onInc={setRatio(1)}
                     canDec={ratio > Number(caps.stimulusWidthRatio?.min ?? 0)} canInc={ratio < Number(caps.stimulusWidthRatio?.max ?? 0)} />;
                 })() : <div />}
               </>;
             })()}
-            <Segmented className="span2" label="Polarity" value={el.polarity} onChange={(v) => set((d) => { d.stimulation!.electrical!.polarity = v; })}
+            <Segmented className="span2" label="Polarity" value={el.polarity} pick={(v) => act((d) => { d.stimulation!.electrical!.polarity = v; })}
               options={[
                 { value: Polarity.CATHODIC_FIRST, label: "Cathodic first", icon: <ShapeIcon d={SHAPES.cathodicFirst} color={ST} /> },
                 { value: Polarity.ANODIC_FIRST, label: "Anodic first", icon: <ShapeIcon d={SHAPES.anodicFirst} color={ST} /> },
@@ -217,43 +233,43 @@ export function ProgramPanel() {
 
           {tier === "stim" && sub.stim === "tim" && <>
             <Stepper className="span2" label="Repetition rate" value={fmt.hzFromPeriod(tim.repetitionPeriodUs)} unit="Hz"
-              onDec={() => set((d) => { d.stimulation!.timing!.repetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), tim.repetitionPeriodUs, -1); })}
-              onInc={() => set((d) => { d.stimulation!.timing!.repetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs).filter((p) => p >= ranges.minRepetitionPeriodUs), tim.repetitionPeriodUs, 1); })} />
+              onDec={act((d) => { d.stimulation!.timing!.repetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), tim.repetitionPeriodUs, -1); })}
+              onInc={act((d) => { d.stimulation!.timing!.repetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs).filter((p) => p >= ranges.minRepetitionPeriodUs), tim.repetitionPeriodUs, 1); })} />
             <Stepper className="span2" label="US → stimulus offset" value={fmt.ms(tim.ultrasoundToStimulusOffsetUs)} unit="ms"
-              onDec={() => set((d) => { d.stimulation!.timing!.ultrasoundToStimulusOffsetUs = stepRange(caps.ultrasoundToStimulusOffsetUs, tim.ultrasoundToStimulusOffsetUs, -1); })}
-              onInc={() => set((d) => { d.stimulation!.timing!.ultrasoundToStimulusOffsetUs = stepRange(caps.ultrasoundToStimulusOffsetUs, tim.ultrasoundToStimulusOffsetUs, 1); })} />
+              onDec={act((d) => { d.stimulation!.timing!.ultrasoundToStimulusOffsetUs = stepRange(caps.ultrasoundToStimulusOffsetUs, tim.ultrasoundToStimulusOffsetUs, -1); })}
+              onInc={act((d) => { d.stimulation!.timing!.ultrasoundToStimulusOffsetUs = stepRange(caps.ultrasoundToStimulusOffsetUs, tim.ultrasoundToStimulusOffsetUs, 1); })} />
             <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>From the start of the ultrasound burst to the start of the stimulus. Negative puts the stimulus first.</p>
           </>}
 
-          {tier === "meas" && <MeasurementControls draft={draft} set={set} channel={channel} setChannel={setChannel} view={sub.meas} />}
-          {tier === "proc" && <ProcessingControls draft={draft} set={set} channel={channel} setChannel={setChannel} view={sub.proc} />}
+          {tier === "meas" && <MeasurementControls draft={draft} act={act} channel={channel} setChannel={setChannel} view={sub.meas} />}
+          {tier === "proc" && <ProcessingControls draft={draft} act={act} channel={channel} setChannel={setChannel} view={sub.proc} />}
 
           {tier === "ranges" && sub.ranges === "ops" && <>
             <Stepper className="span2" label="Max ultrasound amplitude" value={fmt.percent(ranges.maxUltrasoundAmplitudePermille)} unit="% drive"
-              onDec={() => set((d) => { d.ranges!.maxUltrasoundAmplitudePermille = Math.max(0, ranges.maxUltrasoundAmplitudePermille - 50); })}
-              onInc={() => set((d) => { d.ranges!.maxUltrasoundAmplitudePermille = Math.min(Number(caps.ultrasoundAmplitudePermille?.max ?? 1000), ranges.maxUltrasoundAmplitudePermille + 50); })} />
+              onDec={act((d) => { d.ranges!.maxUltrasoundAmplitudePermille = Math.max(0, ranges.maxUltrasoundAmplitudePermille - 50); })}
+              onInc={act((d) => { d.ranges!.maxUltrasoundAmplitudePermille = Math.min(Number(caps.ultrasoundAmplitudePermille?.max ?? 1000), ranges.maxUltrasoundAmplitudePermille + 50); })} />
             <Stepper label="Ultrasound step" value={fmt.percent(ranges.ultrasoundAmplitudeStepPermille)} unit="% drive"
-              onDec={() => set((d) => { d.ranges!.ultrasoundAmplitudeStepPermille = stepRange(caps.ultrasoundAmplitudeStepPermille, ranges.ultrasoundAmplitudeStepPermille, -1); })}
-              onInc={() => set((d) => { d.ranges!.ultrasoundAmplitudeStepPermille = stepRange(caps.ultrasoundAmplitudeStepPermille, ranges.ultrasoundAmplitudeStepPermille, 1); })} />
-            <RampToggle on={ranges.rampUltrasoundAmplitude} onChange={(on) => set((d) => { d.ranges!.rampUltrasoundAmplitude = on; })}
+              onDec={act((d) => { d.ranges!.ultrasoundAmplitudeStepPermille = stepRange(caps.ultrasoundAmplitudeStepPermille, ranges.ultrasoundAmplitudeStepPermille, -1); })}
+              onInc={act((d) => { d.ranges!.ultrasoundAmplitudeStepPermille = stepRange(caps.ultrasoundAmplitudeStepPermille, ranges.ultrasoundAmplitudeStepPermille, 1); })} />
+            <RampToggle on={ranges.rampUltrasoundAmplitude} pick={(on) => act((d) => { d.ranges!.rampUltrasoundAmplitude = on; })}
               each={`${fmt.percent(Number(caps.ultrasoundAmplitudePermille?.step ?? 10))} % per trial`} />
             <Stepper className="span2" label="Max stimulus current" value={fmt.mA(ranges.maxStimulusCurrentUa)} unit="mA"
-              onDec={() => set((d) => { d.ranges!.maxStimulusCurrentUa = Math.max(500, ranges.maxStimulusCurrentUa - 500); })}
-              onInc={() => set((d) => { d.ranges!.maxStimulusCurrentUa = Math.min(Number(caps.stimulusAmplitudeUa?.max ?? 10000), ranges.maxStimulusCurrentUa + 500); })} />
+              onDec={act((d) => { d.ranges!.maxStimulusCurrentUa = Math.max(500, ranges.maxStimulusCurrentUa - 500); })}
+              onInc={act((d) => { d.ranges!.maxStimulusCurrentUa = Math.min(Number(caps.stimulusAmplitudeUa?.max ?? 10000), ranges.maxStimulusCurrentUa + 500); })} />
             <Stepper label="Stimulus current step" value={fmt.mA(ranges.stimulusCurrentStepUa)} unit="mA"
-              onDec={() => set((d) => { d.ranges!.stimulusCurrentStepUa = stepRange(caps.stimulusCurrentStepUa, ranges.stimulusCurrentStepUa, -1); })}
-              onInc={() => set((d) => { d.ranges!.stimulusCurrentStepUa = stepRange(caps.stimulusCurrentStepUa, ranges.stimulusCurrentStepUa, 1); })} />
-            <RampToggle on={ranges.rampStimulusCurrent} onChange={(on) => set((d) => { d.ranges!.rampStimulusCurrent = on; })}
+              onDec={act((d) => { d.ranges!.stimulusCurrentStepUa = stepRange(caps.stimulusCurrentStepUa, ranges.stimulusCurrentStepUa, -1); })}
+              onInc={act((d) => { d.ranges!.stimulusCurrentStepUa = stepRange(caps.stimulusCurrentStepUa, ranges.stimulusCurrentStepUa, 1); })} />
+            <RampToggle on={ranges.rampStimulusCurrent} pick={(on) => act((d) => { d.ranges!.rampStimulusCurrent = on; })}
               each={ranges.stimulusRampUaPerS ? `${fmt.mA(ranges.stimulusRampUaPerS)} mA/s` : `${fmt.mA(Number(caps.stimulusAmplitudeUa?.step ?? 100))} mA per trial`} />
             {ranges.rampStimulusCurrent && caps.stimulusRampUaPerS && (
               <Stepper className="span2" label="Stimulus ramp rate" value={ranges.stimulusRampUaPerS ? fmt.mA(ranges.stimulusRampUaPerS) : "—"} unit="mA/s"
-                onDec={() => set((d) => { d.ranges!.stimulusRampUaPerS = stepRange(caps.stimulusRampUaPerS, ranges.stimulusRampUaPerS || Number(caps.stimulusRampUaPerS!.min), -1); })}
-                onInc={() => set((d) => { d.ranges!.stimulusRampUaPerS = stepRange(caps.stimulusRampUaPerS, ranges.stimulusRampUaPerS || Number(caps.stimulusRampUaPerS!.min), 1); })}
+                onDec={act((d) => { d.ranges!.stimulusRampUaPerS = stepRange(caps.stimulusRampUaPerS, ranges.stimulusRampUaPerS || Number(caps.stimulusRampUaPerS!.min), -1); })}
+                onInc={act((d) => { d.ranges!.stimulusRampUaPerS = stepRange(caps.stimulusRampUaPerS, ranges.stimulusRampUaPerS || Number(caps.stimulusRampUaPerS!.min), 1); })}
                 canDec={ranges.stimulusRampUaPerS > caps.stimulusRampUaPerS.min} canInc={ranges.stimulusRampUaPerS < caps.stimulusRampUaPerS.max} />
             )}
             <Stepper className="span2" label="Max repetition rate" value={fmt.hzFromPeriod(ranges.minRepetitionPeriodUs)} unit="Hz"
-              onDec={() => set((d) => { d.ranges!.minRepetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), ranges.minRepetitionPeriodUs, -1); })}
-              onInc={() => set((d) => { d.ranges!.minRepetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), ranges.minRepetitionPeriodUs, 1); })} />
+              onDec={act((d) => { d.ranges!.minRepetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), ranges.minRepetitionPeriodUs, -1); })}
+              onInc={act((d) => { d.ranges!.minRepetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), ranges.minRepetitionPeriodUs, 1); })} />
             <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>Operating ranges narrow what the controls allow this session. They never go past the safety limits.
               A step is how far one press of + or − moves the amplitude. With ramping on, a change reaches the new amplitude a little each trial: the stimulus current at its ramp rate.</p>
           </>}
@@ -261,18 +277,19 @@ export function ProgramPanel() {
         </div>
       </div>
 
-      {check.error && <div className="notice bad" role="status"><strong style={{ color: "var(--alarm)" }}>Not valid:</strong> {check.error}</div>}
-      {check.violations.length > 0 && (
-        <div className="notice bad" role="status">
-          <strong style={{ color: "var(--alarm)" }}>Would be refused — not sent.</strong>
-          {check.violations.map((v) => (
-            <div key={v.limitId} className="mono" style={{ fontSize: 12 }}>
-              {v.description} {fmt.num(v.value, v.value < 10 ? 2 : 0)} / {fmt.num(v.limit, v.limit < 10 ? 2 : 0)} {v.unit}{v.requirement && ` · ${v.requirement}`}
-            </div>
-          ))}
-        </div>
-      )}
-      {message && <div className="notice warn" role="status">{message}</div>}
+      <div className={`msgslot${why ? " why" : check.error || check.violations.length ? " bad" : message ? " warn" : ""}`} role="status">
+        {why ? <><strong>Not available:</strong> {why}</>
+          : check.error ? <><strong>Not valid:</strong> {check.error}</>
+          : check.violations.length > 0 ? <>
+              <strong>Would be refused — not sent.</strong>
+              {check.violations.map((v) => (
+                <div key={v.limitId} className="mono" style={{ fontSize: 12 }}>
+                  {v.description} {fmt.num(v.value, v.value < 10 ? 2 : 0)} / {fmt.num(v.limit, v.limit < 10 ? 2 : 0)} {v.unit}{v.requirement && ` · ${v.requirement}`}
+                </div>
+              ))}
+            </>
+          : message || <span className="muted">A setting that would be refused is greyed out; tap it to see why.</span>}
+      </div>
       <div className="row" style={{ borderTop: "1px solid var(--rule)", paddingTop: 10 }}>
         <Toggle on={live} onChange={setLive}>Live<br /><span className="muted" style={{ fontSize: 11 }}>apply as I adjust</span></Toggle>
         <div className="spacer" />
@@ -281,15 +298,52 @@ export function ProgramPanel() {
           onClick={() => void apply()}>{control.held ? "Apply" : "Not in control"}</button>
       </div>
     </section>
+    </WhyContext.Provider>
   );
 }
 
+/** Asks the backend, in one batch after each render, whether each control's candidate program would be accepted.
+ * Answers are kept by program content until the applied program changes. */
+function useProgramChecks(sessionId: string, applied: Program | undefined) {
+  const [answers, setAnswers] = useState<Map<string, string>>(() => new Map());
+  const asked = useRef(new Map<string, Program>());
+  asked.current = new Map();
+  useEffect(() => setAnswers(new Map()), [applied, sessionId]);
+  useEffect(() => {
+    const missing = [...asked.current].filter(([k]) => !answers.has(k));
+    if (!missing.length || !sessionId) return;
+    let current = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await api.program.checkPrograms({ sessionId, programs: missing.map(([, p]) => p) });
+        if (!current) return;
+        setAnswers((prev) => {
+          const next = new Map(prev);
+          missing.forEach(([k], i) => next.set(k, r.checks[i]?.accepted ? "" : r.checks[i]?.reason || "refused"));
+          return next;
+        });
+      } catch { /* the draft's own check reports a backend that cannot be reached */ }
+    }, 30);
+    return () => { current = false; clearTimeout(t); };
+  });
+  return {
+    /** Why the candidate would be refused; undefined if it would be accepted or is not yet known. */
+    ask(candidate: Program): string | undefined {
+      const bytes = toBinary(ProgramSchema, candidate);
+      let key = "";
+      for (const b of bytes) key += String.fromCharCode(b);
+      asked.current.set(key, candidate);
+      return answers.get(key) || undefined;
+    },
+  };
+}
+
 /** Ramping between steps, beside its step size. */
-function RampToggle({ on, onChange, each }: { on: boolean; onChange: (on: boolean) => void; each: string }) {
+function RampToggle({ on, pick, each }: { on: boolean; pick: (on: boolean) => Act; each: string }) {
   return (
     <div style={{ minWidth: 0 }}>
       <div className="clabel"><span>Ramp between steps</span></div>
-      <Toggle on={on} onChange={onChange}>{on ? "On" : "Off"}<br /><span className="muted" style={{ fontSize: 11 }}>{on ? each : "changes at once"}</span></Toggle>
+      <Toggle on={on} pick={pick}>{on ? "On" : "Off"}<br /><span className="muted" style={{ fontSize: 11 }}>{on ? each : "changes at once"}</span></Toggle>
     </div>
   );
 }
@@ -323,7 +377,7 @@ function WaveformPreview({ wave }: { wave: ReturnType<typeof waveform> }) {
 
 interface TierProps {
   draft: Program;
-  set: (edit: (d: Program) => void) => void;
+  act: (edit: (d: Program) => void) => Act;
   channel: number;
   setChannel: (i: number) => void;
   view: string;
@@ -337,71 +391,73 @@ function ChannelPicker({ draft, channel, setChannel }: Pick<TierProps, "draft" |
     })} />;
 }
 
-function MeasurementControls({ draft, set, channel, setChannel, view }: TierProps) {
+function MeasurementControls({ draft, act, channel, setChannel, view }: TierProps) {
   const { capabilities: caps } = useRig();
   if (!caps) return null;
   const ch = draft.measurement!.channels[channel];
   const dig = draft.measurement!.digitiser!;
   if (view === "amp") return <>
     <ChannelPicker draft={draft} channel={channel} setChannel={setChannel} />
+    <FilterResponse shape={caps.amplifierFilterShape} highPassMillihertz={ch.highPassMillihertz} lowPassHz={ch.lowPassHz}
+      sampleRateHz={dig.sampleRateHz} />
     <Stepper label="Gain" value={`×${ch.gain.toLocaleString("en-AU")}`}
-      onDec={() => set((d) => { d.measurement!.channels[channel].gain = stepList(caps.amplifierGains, ch.gain, -1); })}
-      onInc={() => set((d) => { d.measurement!.channels[channel].gain = stepList(caps.amplifierGains, ch.gain, 1); })} />
-    <Segmented label="Mains eliminator" value={ch.mainsEliminator} onChange={(v) => set((d) => { d.measurement!.channels[channel].mainsEliminator = v; })}
+      onDec={act((d) => { d.measurement!.channels[channel].gain = stepList(caps.amplifierGains, ch.gain, -1); })}
+      onInc={act((d) => { d.measurement!.channels[channel].gain = stepList(caps.amplifierGains, ch.gain, 1); })} />
+    <Segmented label="Mains eliminator" value={ch.mainsEliminator} pick={(v) => act((d) => { d.measurement!.channels[channel].mainsEliminator = v; })}
       options={[{ value: false, label: "Off" }, { value: true, label: "On" }]} />
     <Segmented className="span2" label="High-pass" columns={4} value={ch.highPassMillihertz}
-      onChange={(v) => set((d) => { d.measurement!.channels[channel].highPassMillihertz = v; })}
+      pick={(v) => act((d) => { d.measurement!.channels[channel].highPassMillihertz = v; })}
       options={caps.highPassMillihertz.map((m) => ({ value: m, label: fmt.hzFromMilli(m), sub: m ? "Hz" : undefined }))} />
     <Segmented className="span2" label="Low-pass" columns={4} value={ch.lowPassHz}
-      onChange={(v) => set((d) => { d.measurement!.channels[channel].lowPassHz = v; })}
+      pick={(v) => act((d) => { d.measurement!.channels[channel].lowPassHz = v; })}
       options={caps.lowPassHz.map((hz) => ({ value: hz, label: fmt.khz(hz), sub: "kHz" }))} />
   </>;
   return <>
     <Segmented className="span2" label="Sample rate" columns={4} value={dig.sampleRateHz}
-      onChange={(v) => set((d) => { d.measurement!.digitiser!.sampleRateHz = v; })}
+      pick={(v) => act((d) => { d.measurement!.digitiser!.sampleRateHz = v; })}
       options={caps.sampleRatesHz.map((hz) => ({ value: hz, label: String(hz / 1000), sub: "kS/s" }))} />
     <Segmented className="span2" label="Input range" columns={4} value={dig.inputRangeMv}
-      onChange={(v) => set((d) => { d.measurement!.digitiser!.inputRangeMv = v; })}
+      pick={(v) => act((d) => { d.measurement!.digitiser!.inputRangeMv = v; })}
       options={caps.inputRangesMv.map((mv) => ({ value: mv, label: `±${mv / 1000}`, sub: "V" }))} />
     <Stepper label="Before stimulus" value={fmt.ms(dig.preStimulusUs)} unit="ms"
-      onDec={() => set((d) => { d.measurement!.digitiser!.preStimulusUs = Math.max(0, dig.preStimulusUs - 1000); })}
-      onInc={() => set((d) => { d.measurement!.digitiser!.preStimulusUs = Math.min(20_000, dig.preStimulusUs + 1000); })} />
+      onDec={act((d) => { d.measurement!.digitiser!.preStimulusUs = Math.max(0, dig.preStimulusUs - 1000); })}
+      onInc={act((d) => { d.measurement!.digitiser!.preStimulusUs = Math.min(20_000, dig.preStimulusUs + 1000); })} />
     <Stepper label="After stimulus" value={fmt.ms(dig.postStimulusUs)} unit="ms"
-      onDec={() => set((d) => { d.measurement!.digitiser!.postStimulusUs = Math.max(5_000, dig.postStimulusUs - 5000); })}
-      onInc={() => set((d) => { d.measurement!.digitiser!.postStimulusUs = Math.min(100_000, dig.postStimulusUs + 5000); })} />
+      onDec={act((d) => { d.measurement!.digitiser!.postStimulusUs = Math.max(5_000, dig.postStimulusUs - 5000); })}
+      onInc={act((d) => { d.measurement!.digitiser!.postStimulusUs = Math.min(100_000, dig.postStimulusUs + 5000); })} />
   </>;
 }
 
-function ProcessingControls({ draft, set, channel, setChannel, view }: TierProps) {
+function ProcessingControls({ draft, act, channel, setChannel, view }: TierProps) {
   const proc = draft.processing!;
   const ch = proc.channels[channel];
   if (view === "win") return <>
     <ChannelPicker draft={draft} channel={channel} setChannel={setChannel} />
     <Stepper label="Window start" value={fmt.ms(ch.windowStartUs)} unit="ms" canDec={ch.windowStartUs > 0}
-      onDec={() => set((d) => { d.processing!.channels[channel].windowStartUs = Math.max(0, ch.windowStartUs - 100); })}
-      onInc={() => set((d) => { d.processing!.channels[channel].windowStartUs = Math.min(ch.windowEndUs - 100, ch.windowStartUs + 100); })} />
+      onDec={act((d) => { d.processing!.channels[channel].windowStartUs = Math.max(0, ch.windowStartUs - 100); })}
+      onInc={act((d) => { d.processing!.channels[channel].windowStartUs = Math.min(ch.windowEndUs - 100, ch.windowStartUs + 100); })} />
     <Stepper label="Window end" value={fmt.ms(ch.windowEndUs)} unit="ms"
-      onDec={() => set((d) => { d.processing!.channels[channel].windowEndUs = Math.max(ch.windowStartUs + 100, ch.windowEndUs - 100); })}
-      onInc={() => set((d) => { d.processing!.channels[channel].windowEndUs = ch.windowEndUs + 100; })} />
-    <Segmented className="span2" label="Baseline" value={ch.baseline} onChange={(v) => set((d) => { d.processing!.channels[channel].baseline = v; })}
+      onDec={act((d) => { d.processing!.channels[channel].windowEndUs = Math.max(ch.windowStartUs + 100, ch.windowEndUs - 100); })}
+      onInc={act((d) => { d.processing!.channels[channel].windowEndUs = ch.windowEndUs + 100; })} />
+    <Segmented className="span2" label="Baseline" value={ch.baseline} pick={(v) => act((d) => { d.processing!.channels[channel].baseline = v; })}
       options={[{ value: Baseline.PRE_STIMULUS, label: "Pre-stimulus" }, { value: Baseline.NONE, label: "None" }]} />
     <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>The shaded band on each response plot is its measurement window.</p>
   </>;
   if (view === "meas") return <>
     <ChannelPicker draft={draft} channel={channel} setChannel={setChannel} />
     <Segmented className="span2" label="Amplitude" columns={2} value={ch.amplitudeMethod}
-      onChange={(v) => set((d) => { d.processing!.channels[channel].amplitudeMethod = v; })}
+      pick={(v) => act((d) => { d.processing!.channels[channel].amplitudeMethod = v; })}
       options={[{ value: AmplitudeMethod.PEAK_TO_PEAK, label: "Peak-to-peak" }, { value: AmplitudeMethod.BASELINE_TO_PEAK, label: "Baseline-to-peak" },
         { value: AmplitudeMethod.AREA, label: "Area" }, { value: AmplitudeMethod.RMS, label: "RMS" }]} />
-    <Segmented className="span2" label="Latency" value={ch.latencyMethod} onChange={(v) => set((d) => { d.processing!.channels[channel].latencyMethod = v; })}
+    <Segmented className="span2" label="Latency" value={ch.latencyMethod} pick={(v) => act((d) => { d.processing!.channels[channel].latencyMethod = v; })}
       options={[{ value: LatencyMethod.ONSET, label: "Onset" }, { value: LatencyMethod.PEAK, label: "Peak" }]} />
     <Segmented className="span2" label="Averaging (all channels)" value={proc.averagingSweeps}
-      onChange={(v) => set((d) => { d.processing!.averagingSweeps = v; })}
+      pick={(v) => act((d) => { d.processing!.averagingSweeps = v; })}
       options={[1, 2, 4, 8, 16].map((n) => ({ value: n, label: String(n), sub: n === 1 ? "sweep" : "sweeps" }))} />
   </>;
   return <>
     <Segmented className="span2" label="Stimulus artefact" value={proc.artefact.case}
-      onChange={(v) => set((d) => {
+      pick={(v) => act((d) => {
         d.processing!.artefact =
           v === "blanking" ? { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: 500 }) }
           : v === "templateSubtraction" ? { case: "templateSubtraction", value: create(ArtefactTemplateSubtractionSchema, { templateSweeps: 20, templateSource: "sham_trials" }) }
@@ -411,12 +467,12 @@ function ProcessingControls({ draft, set, channel, setChannel, view }: TierProps
         { value: "templateSubtraction", label: "Template", sub: "subtraction" }]} />
     {proc.artefact.case === "blanking" && (() => {
       const dur = proc.artefact.value.durationUs;
-      const setDur = (us: number) => set((d) => { d.processing!.artefact = { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: us }) }; });
+      const setDur = (us: number) => act((d) => { d.processing!.artefact = { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: us }) }; });
       return <Stepper className="span2" label="Blanking" value={fmt.ms(dur)} unit="ms"
-        onDec={() => setDur(Math.max(0, dur - 100))} onInc={() => setDur(Math.min(3000, dur + 100))} />;
+        onDec={setDur(Math.max(0, dur - 100))} onInc={setDur(Math.min(3000, dur + 100))} />;
     })()}
     <Segmented className="span2" label="Digital filter" value={proc.filter.case}
-      onChange={(v) => set((d) => {
+      pick={(v) => act((d) => {
         d.processing!.filter =
           v === "notch" ? { case: "notch", value: create(NotchFilterSchema, { centreHz: 50, harmonics: 3 }) }
           : v === "bandPass" ? { case: "bandPass", value: create(BandPassFilterSchema, { lowHz: 20, highHz: 2000, order: 4 }) }
@@ -424,7 +480,7 @@ function ProcessingControls({ draft, set, channel, setChannel, view }: TierProps
       })}
       options={[{ value: "noFilter", label: "Off" }, { value: "notch", label: "50 Hz notch" }, { value: "bandPass", label: "Band-pass" }]} />
     <Segmented className="span2" label="Reject clipped sweeps" value={proc.rejectClippedSweeps}
-      onChange={(v) => set((d) => { d.processing!.rejectClippedSweeps = v; })}
+      pick={(v) => act((d) => { d.processing!.rejectClippedSweeps = v; })}
       options={[{ value: true, label: "Yes" }, { value: false, label: "No" }]} />
   </>;
 }
@@ -449,4 +505,60 @@ function SafetyLimitsList() {
       Change it only through an approved configuration.
     </p>
   </>;
+}
+
+const F_MIN = 0.1, F_MAX = 100_000, DB_MIN = -40;
+
+/** |H| of one filter at f (Hz), from its shape and −3 dB corner. Undefined for a shape not drawn here. */
+function gain(kind: "high" | "low", family: FilterFamily, order: number, corner: number, f: number): number | undefined {
+  const r = kind === "low" ? f / corner : corner / f;
+  if (order === 1) return 1 / Math.sqrt(1 + r * r);
+  if (family === FilterFamily.BUTTERWORTH) return 1 / Math.sqrt(1 + r ** (2 * order));
+  if (family === FilterFamily.BESSEL && order === 2) {
+    const w = 1.3617 * r; // second-order Bessel, scaled so that its −3 dB point is the corner
+    return 3 / Math.sqrt((3 - w * w) ** 2 + 9 * w * w);
+  }
+  return undefined;
+}
+
+/** The amplifier's band for one channel, against frequency, as the stimulus and ultrasound are drawn against time. */
+function FilterResponse({ shape, highPassMillihertz, lowPassHz, sampleRateHz }: {
+  shape?: AmplifierFilterShape; highPassMillihertz: number; lowPassHz: number; sampleRateHz: number;
+}) {
+  const hp = highPassMillihertz / 1000;
+  const x = (f: number) => ((Math.log10(f) - Math.log10(F_MIN)) / (Math.log10(F_MAX) - Math.log10(F_MIN))) * 1000;
+  const y = (db: number) => (Math.min(0, Math.max(DB_MIN, db)) / DB_MIN) * 60 + 4;
+  let points = "";
+  let drawn = !!shape;
+  for (let i = 0; i <= 240 && shape; i++) {
+    const f = F_MIN * (F_MAX / F_MIN) ** (i / 240);
+    const lo = gain("low", shape.lowPassFamily, shape.lowPassOrder, lowPassHz, f);
+    const hi = hp > 0 ? gain("high", shape.highPassFamily, shape.highPassOrder, hp, f) : 1;
+    if (lo === undefined || hi === undefined) { drawn = false; break; }
+    points += `${x(f).toFixed(1)},${y(20 * Math.log10(lo * hi)).toFixed(1)} `;
+  }
+  const nyquist = sampleRateHz / 2;
+  const ticks = [0.1, 1, 10, 100, 1000, 10_000, 100_000];
+  const label = (f: number) => (f >= 1000 ? `${f / 1000}k` : String(f));
+  return (
+    <div className="span2" style={{ minWidth: 0 }}>
+      <div className="clabel"><span>Amplifier band · gain against frequency (dB, Hz)</span></div>
+      <svg viewBox="0 0 1000 68" preserveAspectRatio="none" className="chart" style={{ height: 56 }} role="img"
+        aria-label={`Amplifier band ${hp ? `${fmt.hzFromMilli(highPassMillihertz)} Hz` : "DC"} to ${fmt.khz(lowPassHz)} kHz`}>
+        {ticks.map((f) => <line key={f} className="grid-line" x1={x(f)} y1="0" x2={x(f)} y2="68" />)}
+        <line x1="0" y1={y(-3)} x2="1000" y2={y(-3)} style={{ stroke: "var(--muted)", strokeDasharray: "4 4", vectorEffect: "non-scaling-stroke" }} />
+        {nyquist <= F_MAX && <line x1={x(nyquist)} y1="0" x2={x(nyquist)} y2="68" style={{ stroke: "var(--caution)", strokeDasharray: "2 3", vectorEffect: "non-scaling-stroke" }} />}
+        {drawn && <polyline className="trace" points={points} style={{ stroke: "var(--series-3)" }} />}
+        {hp > 0 && <line x1={x(hp)} y1="0" x2={x(hp)} y2="68" style={{ stroke: "var(--series-3)", opacity: 0.5, vectorEffect: "non-scaling-stroke" }} />}
+        <line x1={x(lowPassHz)} y1="0" x2={x(lowPassHz)} y2="68" style={{ stroke: "var(--series-3)", opacity: 0.5, vectorEffect: "non-scaling-stroke" }} />
+      </svg>
+      <div className="mono muted" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5 }}>
+        {ticks.map((f) => <span key={f}>{label(f)}</span>)}
+      </div>
+      <div className="mono muted" style={{ fontSize: 10.5 }}>
+        −3 dB dashed · {hp ? `${fmt.hzFromMilli(highPassMillihertz)} Hz` : "DC"} – {fmt.khz(lowPassHz)} kHz · sampling limit (Nyquist) {fmt.khz(nyquist)} kHz
+        {!drawn && " · filter shape not known: corners only"}
+      </div>
+    </div>
+  );
 }

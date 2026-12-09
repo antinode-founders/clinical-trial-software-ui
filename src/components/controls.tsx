@@ -1,25 +1,42 @@
-// Touch controls: large targets, no typing.
-import type { ReactNode } from "react";
+// Touch controls: large targets, no typing. A control whose change the backend
+// would refuse is shown as not available; tapping it says why (REQ-0045).
+import { createContext, useContext, type ReactNode } from "react";
+
+/** A change a control can make. `blocked`: why the backend would refuse it; `noop`: it changes nothing. */
+export type Act = (() => void) & { blocked?: string; noop?: boolean };
+
+/** Where a control says why it is not available. */
+export const WhyContext = createContext<(reason: string) => void>(() => undefined);
+
+/** Props for a button that makes a change: refused ones stay tappable, to say why. */
+function useActButton(act: (() => void) | Act, allowed = true) {
+  const why = useContext(WhyContext);
+  const a = act as Act;
+  if (!allowed || a.noop) return { disabled: true, onClick: act };
+  if (a.blocked) return { "aria-disabled": true, className: "blocked", onClick: () => why(a.blocked!) };
+  return { onClick: act };
+}
 
 export function Stepper(props: {
   label: string;
   value: string;
   unit?: string;
-  onDec: () => void;
-  onInc: () => void;
+  onDec: (() => void) | Act;
+  onInc: (() => void) | Act;
   canDec?: boolean;
   canInc?: boolean;
   slider?: { min: number; max: number; step: number; value: number; onChange: (v: number) => void };
   className?: string;
 }) {
   const { label, value, unit, onDec, onInc, canDec = true, canInc = true, slider, className } = props;
+  const dec = useActButton(onDec, canDec), inc = useActButton(onInc, canInc);
   return (
     <div className={className} style={{ minWidth: 0 }}>
       <div className="clabel"><span>{label}</span></div>
       <div className="stepper">
-        <button type="button" aria-label={`Decrease ${label}`} onClick={onDec} disabled={!canDec}>−</button>
+        <button type="button" aria-label={`Decrease ${label}`} {...dec}>−</button>
         <output aria-live="polite">{value}{unit ? <small>{unit}</small> : null}</output>
-        <button type="button" aria-label={`Increase ${label}`} onClick={onInc} disabled={!canInc}>+</button>
+        <button type="button" aria-label={`Increase ${label}`} {...inc}>+</button>
       </div>
       {slider && (
         <input className="range" type="range" aria-label={label} min={slider.min} max={slider.max} step={slider.step}
@@ -40,32 +57,45 @@ export function Segmented<T>(props: {
   label: string;
   options: Option<T>[];
   value: T;
-  onChange: (v: T) => void;
+  /** A plain choice (not a program setting) ... */
+  onChange?: (v: T) => void;
+  /** ... or the change each option would make to the program, checked by the backend. */
+  pick?: (v: T) => Act;
   columns?: number;
   className?: string;
 }) {
-  const { label, options, value, onChange, columns = options.length, className } = props;
+  const { label, options, value, onChange, pick, columns = options.length, className } = props;
+  const why = useContext(WhyContext);
   return (
     <div className={className} style={{ minWidth: 0 }}>
       <div className="clabel"><span>{label}</span></div>
       <div className="seg" role="radiogroup" aria-label={label}
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-        {options.map((o, i) => (
-          <button key={i} type="button" role="radio" aria-checked={o.value === value} className="chip"
-            onClick={() => onChange(o.value)}>
+        {options.map((o, i) => {
+          const a = pick && o.value !== value ? pick(o.value) : undefined;
+          const blocked = a?.blocked;
+          return (
+          <button key={i} type="button" role="radio" aria-checked={o.value === value}
+            className={blocked ? "chip blocked" : "chip"} aria-disabled={blocked ? true : undefined}
+            onClick={() => (blocked ? why(blocked) : a ? a() : o.value !== value && onChange?.(o.value))}>
             {o.icon}
             <span>{o.label}</span>
             {o.sub && <span className="sub">{o.sub}</span>}
           </button>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
 }
 
-export function Toggle(props: { on: boolean; onChange: (on: boolean) => void; children: ReactNode }) {
+export function Toggle(props: { on: boolean; onChange?: (on: boolean) => void; pick?: (on: boolean) => Act; children: ReactNode }) {
+  const why = useContext(WhyContext);
+  const a = props.pick?.(!props.on);
   return (
-    <button type="button" className="toggle" aria-pressed={props.on} onClick={() => props.onChange(!props.on)}>
+    <button type="button" className={a?.blocked ? "toggle blocked" : "toggle"} aria-pressed={props.on}
+      aria-disabled={a?.blocked ? true : undefined}
+      onClick={() => (a?.blocked ? why(a.blocked) : a ? a() : props.onChange?.(!props.on))}>
       <span className="sw" />
       <span>{props.children}</span>
     </button>

@@ -44,7 +44,7 @@ export function StatusFooter({ open, setOpen }: { open: Panel | null; setOpen: (
     { id: "temperature", icon: ICONS.temperature, color: tempKnown.length ? OK : WARN,
       value: tempKnown.length ? tempKnown.map((t) => `${fmt.num(t.celsius!, 1)} °C`).join(" · ") : "— °C · no sensor" },
     { id: "integrity", icon: ICONS.integrity, color: worst,
-      value: open_.length ? `${open_.length} to check · ${open_[0].title}` : alerts.length ? `${alerts.length} acknowledged` : "No problems" },
+      value: open_.length ? `${open_.length} to check` : alerts.length ? `${alerts.length} acknowledged` : "No problems" },
     { id: "notes", icon: ICONS.notes, color: ACC, value: notes.length ? `${notes.length} · last at trial ${notes[0].trialNumber}` : "None yet" },
     { id: "recording", icon: ICONS.recording, color: rec?.fileName ? ACC : WARN,
       value: rec?.fileName ? `REC · ${rec.trialsWritten} trials` : "Not recording" },

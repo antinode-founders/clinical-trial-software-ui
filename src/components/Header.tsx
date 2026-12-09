@@ -21,9 +21,9 @@ export function Header({ route }: { route: Route }) {
   return (
     <header className="topbar">
       <img src={dark ? darkLogo : lightLogo} alt="antinode" />
-      <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-        <span className="eyebrow">{info ? [info.rigName, fittedTransducer(capabilities, session)?.model].filter(Boolean).join(" · ") : "Connecting…"}</span>
-        <span className="mono" style={{ fontSize: 13, whiteSpace: "nowrap" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 1, width: 222, flex: "none" }}>
+        <span className="eyebrow" style={{ whiteSpace: "nowrap" }}>{info ? [info.rigName, fittedTransducer(capabilities, session)?.model].filter(Boolean).join(" · ") : "Connecting…"}</span>
+        <span className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
           {m ? `${m.participantCode} · session ${m.sessionNumber} · ${m.arm === Arm.LEFT ? "left" : "right"} arm` : "No session"}
         </span>
       </div>
@@ -33,21 +33,28 @@ export function Header({ route }: { route: Route }) {
         ))}
       </nav>
       <div className="spacer" />
-      {link !== "live" && <span className="tag warn">{link === "connecting" ? "Connecting" : "Backend unreachable"}</span>}
-      {chain && (
-        <>
-          <span className={`tag ${chain.emergencyStopArmed ? "ok" : "bad"}`}>{chain.emergencyStopArmed ? "E-stop armed" : "E-stop pressed"}</span>
-          <span className={`tag ${chain.participantSwitchHeld ? "ok" : "bad"}`}>{chain.participantSwitchHeld ? "Participant switch held" : "Participant switch released"}</span>
-          <span className={`tag ${chain.controllerLinkOk ? "ok" : "bad"}`}>{chain.controllerLinkOk ? "Controller link" : "Controller link lost"}</span>
-        </>
-      )}
-      {control.held
-        ? <span className="tag acc">In control</span>
-        : <button type="button" className="btn" style={{ whiteSpace: "nowrap" }} onClick={() => void control.takeOver()}
-            aria-label={control.holder ? `Take control from ${control.holder}` : "Take control"}
-            title={control.holder ? `${control.holder} is in control` : undefined}>
-            Take control
-          </button>}
+      {/* Each chip has a fixed width, wide enough for its longest wording, so nothing moves when a state changes. */}
+      <span className={`tag fixed ${link === "live" ? "ok" : "warn"}`} style={{ width: "13ch" }} title={link === "live" ? "Connected to the backend" : link === "connecting" ? "Connecting to the backend" : "The backend cannot be reached"}>
+        {link === "live" ? "Backend ok" : link === "connecting" ? "Connecting…" : "NO BACKEND"}
+      </span>
+      <span className={`tag fixed ${!chain ? "" : chain.emergencyStopArmed ? "ok" : "bad"}`} style={{ width: "17ch" }}>
+        {!chain ? "E-stop —" : chain.emergencyStopArmed ? "E-stop armed" : "E-STOP PRESSED"}
+      </span>
+      <span className={`tag fixed ${!chain ? "" : chain.participantSwitchHeld ? "ok" : "bad"}`} style={{ width: "18ch" }}>
+        {!chain ? "Switch —" : chain.participantSwitchHeld ? "Switch held" : "SWITCH RELEASED"}
+      </span>
+      <span className={`tag fixed ${!chain ? "" : chain.controllerLinkOk ? "ok" : "bad"}`} style={{ width: "12ch" }}>
+        {!chain ? "Link —" : chain.controllerLinkOk ? "Link ok" : "LINK LOST"}
+      </span>
+      <span style={{ width: 124, flex: "none", display: "flex", justifyContent: "flex-end" }}>
+        {control.held
+          ? <span className="tag acc fixed" style={{ width: "100%", padding: "17px 0" }}>In control</span>
+          : <button type="button" className="btn" style={{ whiteSpace: "nowrap", width: "100%", padding: 0 }} onClick={() => void control.takeOver()}
+              aria-label={control.holder ? `Take control from ${control.holder}` : "Take control"}
+              title={control.holder ? `${control.holder} is in control` : undefined}>
+              Take control
+            </button>}
+      </span>
     </header>
   );
 }
