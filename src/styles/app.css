@@ -150,3 +150,103 @@ textarea, input { user-select: text; -webkit-user-select: text; }
 .notice.warn { border-color: var(--caution); }
 .empty { margin: auto; max-width: 480px; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .span3 { grid-column: span 3; } .span4 { grid-column: span 4; } .span6 { grid-column: span 6; }
+
+/* ── DES-0033 screen sections ───────────────────────────────────────────── */
+/* The physical clip colours of the electrode leads, drawn on the set-up pictures only. */
+:root { --lead-red: #d9473b; --lead-black: #1d2026; --lead-green: #3e9c5a; }
+
+.clockbox { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; font-size: 11.5px; padding: 0 4px; min-width: 120px; }
+.btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+
+/* status lights: alarm, caution and confirm for device status only */
+.lt { width: 24px; height: 24px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  font: 700 12px/1 var(--font-data); border: 1.5px solid var(--rule); color: var(--muted); background: var(--bg); }
+.lt.big { width: 30px; height: 30px; font-size: 14px; }
+.lt.ok { background: var(--confirm); border-color: var(--confirm); color: var(--bg); }
+.lt.warn { background: var(--caution); border-color: var(--caution); color: var(--bg); }
+.lt.bad { background: var(--alarm); border-color: var(--alarm); color: var(--bg); }
+.lt.run, .lt.act { border-color: var(--accent); color: var(--accent); }
+.lt.done { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.lt.skip { border-style: dashed; }
+
+/* left pane: workflow, or the settings of what was tapped */
+.leftpane { flex: 0 0 380px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.pane-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; }
+.pane-body > * { flex: none; }
+.steps, .substeps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.substeps { margin: 2px 0 6px 18px; border-left: 1px solid var(--rule); padding-left: 6px; }
+.stepitem { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 4px 8px; border: 1px solid transparent;
+  border-radius: 6px; background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.stepitem.sub { min-height: 38px; padding: 2px 8px; }
+.stepitem:disabled { cursor: default; color: var(--ink); }
+.stepitem:not(:disabled):hover { background: var(--surface-2); }
+.stepitem.on { border-color: var(--accent); background: var(--accent-soft); }
+.stepitem .sname { display: block; font-weight: 600; font-size: 13.5px; }
+.stepitem.sub .sname { font-weight: 500; font-size: 12.5px; }
+.stepitem .shint { display: block; font: 400 11px/1.3 var(--font-data); color: var(--muted); }
+.leftpane .program .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; }
+.leftpane .stepper { grid-template-columns: 48px minmax(0, 1fr) 48px; }
+.leftpane .stepper output { font-size: 15px; }
+
+/* data pane */
+.datapane { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.stepbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+.stepbar h1 { margin: 2px 0 0; font-size: 20px; font-weight: 500; line-height: 1.2; }
+.steptext { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.stepbody { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.stepbody.split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
+.col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.scroll > * { flex: none; }
+.bigcode { font-size: 120px; font-weight: 500; letter-spacing: .18em; line-height: 1; padding: 24px 40px; border: 2px solid var(--accent);
+  border-radius: 12px; background: var(--surface); }
+.armchip { min-height: 140px; font-size: 22px; }
+
+/* tiles: a plot that opens its settings when tapped */
+.qtile { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; padding: 8px 10px; border: 1px solid var(--rule);
+  border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.qtile.static { cursor: default; }
+.qtile:not(.static):hover { border-color: var(--muted); }
+.qtile.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tilehead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; width: 100%; }
+.plotbox { flex: 1 1 0; min-height: 0; width: 100%; display: block; }
+.axis { display: flex; justify-content: space-between; width: 100%; font-size: 10.5px; color: var(--muted); }
+
+/* hardware checks */
+.grouprow { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 14px; border: 0; background: none;
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.chev { width: 24px; text-align: center; color: var(--muted); }
+.checkrow { min-height: 56px; padding: 4px 14px 4px 56px; border-top: 1px solid var(--rule); gap: 12px; }
+
+/* screening */
+.checkitem { display: flex; align-items: center; gap: 12px; min-height: 52px; border: 0; border-top: 1px solid var(--rule); background: none;
+  color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; padding: 4px 0; }
+.cbx { width: 28px; height: 28px; border-radius: 5px; border: 1.5px solid var(--muted); flex: none; display: inline-flex; align-items: center;
+  justify-content: center; font: 700 15px/1 var(--font-data); }
+.cbx.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* stimulation pane */
+.stimpane { flex: 0 0 176px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.bar-panel { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.bar-panel.on { border-color: var(--accent); }
+.arrow { min-height: 48px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface-2); color: var(--ink);
+  font: 400 18px/1 var(--font-data); cursor: pointer; flex: none; }
+.arrow:disabled { opacity: .3; cursor: not-allowed; }
+.arrow.blocked { opacity: .35; cursor: help; }
+.vbar { position: relative; flex: 1 1 0; min-height: 40px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg);
+  overflow: hidden; cursor: pointer; padding: 0; color: var(--ink); }
+.vbar[aria-pressed="true"] { border-color: var(--accent); }
+.vbar .fill { position: absolute; left: 0; right: 0; bottom: 0; opacity: .55; }
+.vbar .played { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed var(--ink); }
+.vval { text-align: center; font-size: 22px; font-weight: 500; line-height: 1.1; }
+.vval small { font-size: 12px; color: var(--muted); }
+
+/* status pane */
+.lights { display: flex; gap: 12px; flex-wrap: nowrap; overflow: hidden; }
+.light { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; white-space: nowrap; }
+.light .lt { width: 18px; height: 18px; font-size: 10px; }
+.tile[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset 0 3px 0 var(--accent); }
+.stopbox { flex: none; display: flex; align-items: center; gap: 10px; padding: 4px 10px; }
+.btn.stop, .btn.start { min-width: 168px; min-height: 52px; font-size: 16px; letter-spacing: .08em; }
+.btn.stop { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 700; }
+.panel h2.eyebrow, h2.eyebrow { font: 500 10.5px/1.4 var(--font-data); letter-spacing: .16em; margin: 0; }

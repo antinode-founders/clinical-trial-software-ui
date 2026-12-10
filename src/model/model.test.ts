@@ -71,3 +71,37 @@ describe("waveform preview", () => {
     expect(new Set(waveform(sham).envelopeTop.split(" ").map((p) => p.split(",")[1]))).toEqual(new Set(["30.0"]));
   });
 });
+
+describe("workflow", () => {
+  it("advances through set-up and into the experiments", async () => {
+    const { advance, START, SUBS } = await import("../workflow/model.js");
+    let p = advance(START, "skipped");
+    expect(p.step).toBe(1);
+    expect(p.outcome["0"]).toBe("skipped");
+    p = advance(advance(p));
+    expect([p.step, p.sub]).toEqual([2, 1]);
+    for (let i = 1; i < SUBS.length; i++) p = advance(p);
+    expect(p.step).toBe(3);
+    expect(p.outcome["2"]).toBe("done");
+  });
+
+  it("going back makes every later step to be done again", async () => {
+    const { advance, goBack, isPast, START } = await import("../workflow/model.js");
+    let p = START;
+    for (let i = 0; i < 8; i++) p = advance(p);
+    expect([p.step, p.sub]).toEqual([2, 6]);
+    const back = goBack(p, 2, 3);
+    expect([back.step, back.sub]).toEqual([2, 3]);
+    expect(Object.keys(back.outcome).sort()).toEqual(["0", "1", "2.0", "2.1", "2.2"]);
+    expect(isPast(back, 2, 4)).toBe(false);
+    const top = goBack(p, 1);
+    expect(Object.keys(top.outcome)).toEqual(["0"]);
+  });
+
+  it("allows only the amplitude a step needs", async () => {
+    const { allows, START } = await import("../workflow/model.js");
+    expect(allows(START)).toEqual({ current: false, ultrasound: false });
+    expect(allows({ ...START, step: 2, sub: 4 })).toEqual({ current: true, ultrasound: false });
+    expect(allows({ ...START, step: 2, sub: 9 })).toEqual({ current: false, ultrasound: true });
+  });
+});

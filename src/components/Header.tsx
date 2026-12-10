@@ -1,60 +1,75 @@
+// Session code and arm, session time and the time of day, the backend link,
+// the safety chain, control, and × to end the session (DES-0033).
+import { timestampDate } from "@bufbuild/protobuf/wkt";
+import { useEffect, useState } from "react";
+
 import { useRig } from "../api/rig.js";
 import { Arm } from "../gen/antinode/trial/v1/session_pb.js";
-import { fittedTransducer } from "../model/program.js";
 import darkLogo from "../brand/antinode-lockup-horizontal-dark.svg";
 import lightLogo from "../brand/antinode-lockup-horizontal-light.svg";
+import { isSelected, useWorkflow } from "../workflow/context.js";
+import { Icon, ICONS } from "./controls.js";
 
-export type Route = "setup" | "checks" | "live" | "workflows";
+/** Re-renders every second. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
 
-const ROUTES: { id: Route; name: string }[] = [
-  { id: "setup", name: "Set-up" },
-  { id: "checks", name: "Checks" },
-  { id: "live", name: "Live" },
-  { id: "workflows", name: "Workflows" },
-];
+const two = (n: number) => String(n).padStart(2, "0");
+export const elapsed = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+};
+/** "10:42 AM" */
+export const clock = (d: Date) => d.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase();
+export const armName = (arm?: Arm) => (arm === Arm.LEFT ? "Left arm" : arm === Arm.RIGHT ? "Right arm" : "Arm not chosen");
 
-export function Header({ route }: { route: Route }) {
-  const { info, session, capabilities, status, control, link } = useRig();
+export function Header() {
+  const { info, session, status, control, link } = useRig();
+  const w = useWorkflow();
+  const now = useNow();
   const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
   const chain = status?.safetyChain;
-  const m = session?.metadata;
+  const started = session?.createdAt ? timestampDate(session.createdAt).getTime() : undefined;
+  const chainOk = chain && chain.emergencyStopArmed && chain.participantSwitchHeld && chain.controllerLinkOk;
   return (
     <header className="topbar">
       <img src={dark ? darkLogo : lightLogo} alt="antinode" />
-      <div style={{ display: "flex", flexDirection: "column", gap: 1, width: 222, flex: "none" }}>
-        <span className="eyebrow" style={{ whiteSpace: "nowrap" }}>{info ? [info.rigName, fittedTransducer(capabilities, session)?.model].filter(Boolean).join(" · ") : "Connecting…"}</span>
-        <span className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-          {m ? `${m.participantCode} · session ${m.sessionNumber} · ${m.arm === Arm.LEFT ? "left" : "right"} arm` : "No session"}
+      <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+        <span className="eyebrow">{info?.rigName ?? "Connecting…"}</span>
+        <span style={{ fontSize: 14, whiteSpace: "nowrap" }}>
+          {session ? <>Session <strong className="mono" style={{ letterSpacing: ".08em" }}>{session.sessionCode || "—"}</strong> · {armName(session.metadata?.arm)}</> : "No session open"}
         </span>
       </div>
-      <nav className="nav" aria-label="Screens">
-        {ROUTES.map((r) => (
-          <a key={r.id} href={`#/${r.id}`} aria-current={r.id === route ? "page" : undefined}>{r.name}</a>
-        ))}
-      </nav>
       <div className="spacer" />
-      {/* Each chip has a fixed width, wide enough for its longest wording, so nothing moves when a state changes. */}
-      <span className={`tag fixed ${link === "live" ? "ok" : "warn"}`} style={{ width: "13ch" }} title={link === "live" ? "Connected to the backend" : link === "connecting" ? "Connecting to the backend" : "The backend cannot be reached"}>
-        {link === "live" ? "Backend ok" : link === "connecting" ? "Connecting…" : "NO BACKEND"}
-      </span>
-      <span className={`tag fixed ${!chain ? "" : chain.emergencyStopArmed ? "ok" : "bad"}`} style={{ width: "17ch" }}>
-        {!chain ? "E-stop —" : chain.emergencyStopArmed ? "E-stop armed" : "E-STOP PRESSED"}
-      </span>
-      <span className={`tag fixed ${!chain ? "" : chain.participantSwitchHeld ? "ok" : "bad"}`} style={{ width: "18ch" }}>
-        {!chain ? "Switch —" : chain.participantSwitchHeld ? "Switch held" : "SWITCH RELEASED"}
-      </span>
-      <span className={`tag fixed ${!chain ? "" : chain.controllerLinkOk ? "ok" : "bad"}`} style={{ width: "12ch" }}>
-        {!chain ? "Link —" : chain.controllerLinkOk ? "Link ok" : "LINK LOST"}
-      </span>
-      <span style={{ width: 124, flex: "none", display: "flex", justifyContent: "flex-end" }}>
-        {control.held
-          ? <span className="tag acc fixed" style={{ width: "100%", padding: "17px 0" }}>In control</span>
-          : <button type="button" className="btn" style={{ whiteSpace: "nowrap", width: "100%", padding: 0 }} onClick={() => void control.takeOver()}
-              aria-label={control.holder ? `Take control from ${control.holder}` : "Take control"}
-              title={control.holder ? `${control.holder} is in control` : undefined}>
-              Take control
-            </button>}
-      </span>
+      {link !== "live" && <span className="tag warn">{link === "connecting" ? "Connecting" : "Backend unreachable"}</span>}
+      {chain && (chainOk
+        ? <span className="tag ok">Safety chain ready</span>
+        : <>
+            {!chain.emergencyStopArmed && <span className="tag bad">E-stop pressed</span>}
+            {!chain.participantSwitchHeld && <span className="tag bad">Participant switch released</span>}
+            {!chain.controllerLinkOk && <span className="tag bad">Controller link lost</span>}
+          </>)}
+      {control.held
+        ? <span className="tag acc">In control</span>
+        : <button type="button" className="btn" style={{ whiteSpace: "nowrap" }} onClick={() => void control.takeOver()}
+            title={control.holder ? `${control.holder} is in control` : undefined}>
+            Take control
+          </button>}
+      <div className="clockbox" aria-label="Session time and time of day">
+        <span className="mono"><span className="muted">Session </span>{started ? elapsed(now.getTime() - started) : "—:—:—"}</span>
+        <span className="mono" style={{ fontSize: 17, fontWeight: 500 }}>{clock(now)}</span>
+      </div>
+      <button type="button" className="btn" aria-label="End or restart the session" disabled={!session}
+        aria-pressed={isSelected(w, { kind: "end" })} style={{ width: 52, padding: 0 }}
+        onClick={() => w.toggle({ kind: "end" })}>
+        <Icon d={ICONS.close} size={20} />
+      </button>
     </header>
   );
 }

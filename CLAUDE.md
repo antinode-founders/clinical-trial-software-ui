@@ -38,13 +38,19 @@ dark, with no page scroll and no console errors (Playwright works).
   `antinode-style-assets` (see `src/brand/SOURCE`); colours only through its
   CSS roles; alarm, caution and confirm only for device status.
 
-## State, 2026-12-03
+## State, 2026-12-10
+
+DES-0033 v3 layout: header · workflow/settings pane · data pane · stimulation
+pane · status footer, all on one screen (no routes).
 
 | Done | Not done |
 |---|---|
-| Set-up, Checks and Live screens wired to the API; control lease; touch controls | Workflows screen (backend service not built) |
-| Program tiers, waveform preview, live sweeps, trend and its data menu, footer and side panel; ending a session and its file view | Session file view after a restart: the UI shows only the session it ended itself |
-| Submodules: `backend/` on its working branch, `design-file/` on `main` | Desktop shell and bundling with the backend (DES-0033: TBD) |
+| Workflow: hardware checks (by instrument) → screening and consent → 10 set-up steps → experiment placeholders; going back asks first | Experiment workflows (placeholders only, not designed) |
+| Steps are kept in the UI (localStorage, per session); each step allows only the energy it needs, the rest is set to 0 on entry | A backend workflow service: the step position is lost with the browser's storage |
+| Settings pane opens from a plot, a stimulation bar or a footer section; program tiers, waveform preview, display scale | Audio recording: only the consent is recorded |
+| Stimulation pane (ultrasound and current bars, ▲▼, max this session), START/STOP, energy and data-integrity footer | Limits for baseline noise, electrode impedance, reflected power: TBD, so the operator judges (coupling uses the rig's own alert) |
+| Session code instead of participant/study codes; `UpdateSession` for arm, screening, consent | Session file view after a restart; desktop shell and bundling (DES-0033: TBD) |
+| Submodules: `backend/` on its working branch, `design-file/` on `main` | The old trend data menu was dropped with the Live screen |
 
 The design file's latest changes are on its `claude/confident-shannon-7nn9ta`
 branch until merged into `main`; the submodule stays on `main`.

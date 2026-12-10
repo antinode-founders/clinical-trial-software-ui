@@ -5,18 +5,18 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { api } from "../../api/client.js";
-import { useRig } from "../../api/rig.js";
-import type { LimitViolation } from "../../gen/antinode/trial/v1/common_pb.js";
+import { api } from "../api/client.js";
+import { useRig } from "../api/rig.js";
+import type { LimitViolation } from "../gen/antinode/trial/v1/common_pb.js";
 import {
   type AmplifierFilterShape, AmplitudeMethod, ArtefactBlankingSchema, ArtefactTemplateSubtractionSchema, Baseline, BandPassFilterSchema,
   BiphasicAsymmetricPulseSchema, BiphasicSymmetricPulseSchema, ElectricalOutput, FilterFamily, HannEnvelopeSchema, LatencyMethod,
   MonophasicPulseSchema, NoArtefactRemovalSchema, NoFilterSchema, NotchFilterSchema, Polarity,
   ProgramSchema, RectangularEnvelopeSchema, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
-} from "../../gen/antinode/trial/v1/program_pb.js";
-import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle, WhyContext, type Act } from "../../components/controls.js";
-import { changedTiers, copy, edited, fittedTransducer, fmt, same, stepList, stepRange } from "../../model/program.js";
-import { waveform } from "../../model/waveform.js";
+} from "../gen/antinode/trial/v1/program_pb.js";
+import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle, WhyContext, type Act } from "./controls.js";
+import { changedTiers, copy, edited, fittedTransducer, fmt, same, stepList, stepRange } from "../model/program.js";
+import { waveform } from "../model/waveform.js";
 
 type Tier = "stim" | "meas" | "proc" | "ranges";
 const TIERS: { id: Tier; n: string; name: string; subs: { id: string; name: string }[] }[] = [
@@ -29,14 +29,24 @@ const TIER_FIELD: Record<Tier, string> = { stim: "stimulation", meas: "measureme
 const US = "var(--series-1)";
 const ST = "var(--series-2)";
 
-export function ProgramPanel() {
+export type { Tier };
+
+/** The program editor. In the settings pane it opens at the tier, view and channel of what was tapped,
+ * and shows only the tiers that apply there. */
+export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChannel = 0 }: {
+  tiers?: Tier[]; initialTier?: Tier; initialSub?: string; initialChannel?: number;
+} = {}) {
   const rig = useRig();
   const { program: applied, capabilities: caps, session, control } = rig;
   const [draft, setDraft] = useState<Program>();
   const base = useRef<Program>(undefined);
-  const [tier, setTier] = useState<Tier>("stim");
-  const [sub, setSub] = useState<Record<Tier, string>>({ stim: "us", meas: "amp", proc: "win", ranges: "ops" });
-  const [channel, setChannel] = useState(0);
+  const shown = TIERS.filter((t) => !only || only.includes(t.id));
+  const first = initialTier ?? shown[0].id;
+  const [tier, setTier] = useState<Tier>(first);
+  const [sub, setSub] = useState<Record<Tier, string>>(() => ({
+    stim: "us", meas: "amp", proc: "win", ranges: "ops", ...(initialSub ? { [first]: initialSub } : {}),
+  }));
+  const [channel, setChannel] = useState(initialChannel);
   const [check, setCheck] = useState<{ violations: LimitViolation[]; exposure?: ExposureMetrics; error?: string }>({ violations: [] });
   const [live, setLive] = useState(false);
   const [message, setMessage] = useState("");
@@ -98,7 +108,7 @@ export function ProgramPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, valid, pending.length, draft, control.held]);
 
-  if (!draft || !caps) return <section className="panel" style={{ flex: "0 0 440px" }}>Loading program…</section>;
+  if (!draft || !caps) return <section style={{ flex: "1 1 0" }}>Loading program…</section>;
 
   const set = (edit: (d: Program) => void) => setDraft(edited(draft, edit));
   /** A change a control would make, with whether the backend would accept it (REQ-0045). */
@@ -118,7 +128,7 @@ export function ProgramPanel() {
 
   return (
     <WhyContext.Provider value={setWhy}>
-    <section className="panel" aria-labelledby="h-prog" style={{ flex: "0 0 440px", display: "flex", flexDirection: "column", gap: 8 }}>
+    <section aria-labelledby="h-prog" className="program" style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", gap: 8 }}>
       <div className="slots" aria-label="Program state">
         <h2 id="h-prog">Program</h2>
         <span className="slot mono" style={{ width: "10ch", color: pending.length ? "var(--accent)" : "var(--muted)" }}>
@@ -127,14 +137,11 @@ export function ProgramPanel() {
         <span className="slot tierdots" title="Tiers changed but not applied">
           {TIERS.map((x) => <span key={x.id} className={pending.includes(TIER_FIELD[x.id]) ? "on" : ""}>{x.n}</span>)}
         </span>
-        <span className="spacer" />
-        <span className="slot mono muted" style={{ width: "12ch", textAlign: "right" }}>I_SPTA {check.exposure ? fmt.num(check.exposure.isptaWaterMwPerCm2, 0) : "—"}</span>
-        <span className="slot mono muted" style={{ width: "8ch", textAlign: "right" }}>MI {check.exposure ? fmt.num(check.exposure.mechanicalIndex) : "—"}</span>
       </div>
 
-      <WaveformPreview wave={wave} />
+      {tier === "stim" && <WaveformPreview wave={wave} />}
 
-      <Tabs label="Program tiers" tabs={TIERS} value={tier} onChange={setTier} />
+      {shown.length > 1 && <Tabs label="Program tiers" tabs={shown} value={tier} onChange={setTier} />}
       <Tabs label={TIERS.find((t) => t.id === tier)!.name} variant="subtabs"
         tabs={TIERS.find((t) => t.id === tier)!.subs} value={sub[tier]} onChange={(s) => setSub({ ...sub, [tier]: s })} />
 
@@ -277,7 +284,7 @@ export function ProgramPanel() {
         </div>
       </div>
 
-      <div className={`msgslot${why ? " why" : check.error || check.violations.length ? " bad" : message ? " warn" : ""}`} role="status">
+      <div style={{ height: 44 }} className={`msgslot${why ? " why" : check.error || check.violations.length ? " bad" : message ? " warn" : ""}`} role="status">
         {why ? <><strong>Not available:</strong> {why}</>
           : check.error ? <><strong>Not valid:</strong> {check.error}</>
           : check.violations.length > 0 ? <>
@@ -304,7 +311,7 @@ export function ProgramPanel() {
 
 /** Asks the backend, in one batch after each render, whether each control's candidate program would be accepted.
  * Answers are kept by program content until the applied program changes. */
-function useProgramChecks(sessionId: string, applied: Program | undefined) {
+export function useProgramChecks(sessionId: string, applied: Program | undefined) {
   const [answers, setAnswers] = useState<Map<string, string>>(() => new Map());
   const asked = useRef(new Map<string, Program>());
   asked.current = new Map();

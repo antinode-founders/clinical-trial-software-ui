@@ -3,7 +3,9 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 
 import type { SystemStatus } from "../gen/antinode/trial/v1/data_pb.js";
 import type { Capabilities, ExposureMetrics, Program, SafetyLimits } from "../gen/antinode/trial/v1/program_pb.js";
-import type { ServerInfo, Session } from "../gen/antinode/trial/v1/session_pb.js";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+
+import { SessionMetadataSchema, type ServerInfo, type Session } from "../gen/antinode/trial/v1/session_pb.js";
 import { api } from "./client.js";
 import { useControlLease, type Control } from "./lease.js";
 import { useStream, type Link } from "./stream.js";
@@ -21,6 +23,8 @@ export interface Rig {
   ended?: EndedSession;
   /** Stops stimulation and closes the session file. Needs the control lease. */
   endSession: () => Promise<void>;
+  /** Leaves the ended session's file view, to open the next session. */
+  clearEnded: () => void;
   info?: ServerInfo;
   session?: Session;
   capabilities?: Capabilities;
@@ -31,9 +35,15 @@ export interface Rig {
   status?: SystemStatus;
   control: Control;
   refreshSession: () => Promise<void>;
+  /** Opens a session for the fitted transducer; the backend gives it its code. */
+  createSession: (transducerId: string, metadata?: MetadataInit) => Promise<void>;
+  /** Records the operator's entries (arm, screening, consent) on the open session. Needs the control lease. */
+  updateSession: (patch: Pick<MetadataInit, "arm" | "screened" | "consentRecorded" | "audioConsent">) => Promise<void>;
   refreshProgram: () => Promise<void>;
   setApplied: (program: Program, exposure?: ExposureMetrics) => void;
 }
+
+type MetadataInit = Omit<MessageInitShape<typeof SessionMetadataSchema>, "$typeName">;
 
 const RigContext = createContext<Rig | null>(null);
 
@@ -90,10 +100,25 @@ export function RigProvider({ children }: { children: ReactNode }) {
     await refreshSession();
   }, [session, status, refreshSession]);
 
+  const createSession = useCallback(async (transducerId: string, metadata: MetadataInit = {}) => {
+    const r = await api.session.createSession({ metadata: create(SessionMetadataSchema, { ...metadata, transducerId }) });
+    setSession(r.session);
+    await refreshProgram();
+  }, [refreshProgram]);
+
+  const updateSession = useCallback(async (patch: MetadataInit) => {
+    if (!session) return;
+    const paths = Object.keys(patch).map((k) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
+    const r = await api.session.updateSession({
+      sessionId: session.sessionId, metadata: create(SessionMetadataSchema, patch), updateMask: { paths },
+    });
+    setSession(r.session);
+  }, [session]);
+
   const value: Rig = {
     link, info, session, capabilities, limits, program, exposure, status, control,
-    ended: session ? undefined : ended, endSession,
-    refreshSession, refreshProgram,
+    ended: session ? undefined : ended, endSession, clearEnded: () => setEnded(undefined),
+    refreshSession, refreshProgram, createSession, updateSession,
     setApplied: (p, e) => {
       setProgram(p);
       if (e) setExposure(e);
