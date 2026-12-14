@@ -75,9 +75,12 @@ export function StimPane() {
         max={`${fmt.mA(ranges.maxStimulusCurrentUa)} mA`}
         output={el.output !== ElectricalOutput.ON ? "OFF" : running && el.amplitudeUa > 0 ? "ON" : "OFF"}
         up={elStep(1)} down={elStep(-1)} setWhy={setMessage} />
-      <div className={`msgslot${message ? " why" : ""}`} style={{ height: 64, fontSize: 11.5 }} role="status">
-        {message || <span className="muted">{running ? "Trials running" : "Trials stopped"}</span>}
-      </div>
+      {message && (
+        <div className="panel stimwhy" role="alert">
+          <span>{message}</span>
+          <button type="button" className="btn" aria-label="Close the message" onClick={() => setMessage("")}>×</button>
+        </div>
+      )}
     </aside>
   );
 }
@@ -99,19 +102,21 @@ function Bar(props: {
   const pct = Math.max(0, Math.min(1, props.fraction)) * 100;
   return (
     <section className={`panel bar-panel${on ? " on" : ""}`} aria-label={props.name}>
-      <div className="row" style={{ justifyContent: "space-between", gap: 4 }}>
+      <div className="vhead" aria-hidden="true">
         <span className="eyebrow" style={{ color: props.color }}>{props.name}</span>
-        <span className={`tag ${props.output === "ON" ? "acc" : ""}`}>{props.output}</span>
+        <span className="vval mono">{props.value}</span>
+        <span className="mono muted">{props.unit} · <span className={props.output === "ON" ? "acc" : ""}>{props.output}</span></span>
       </div>
-      <span className="vval mono" aria-hidden="true">{props.value}<small> {props.unit}</small></span>
       {arrow(props.up, `Raise ${props.name.toLowerCase()}`, "▲")}
-      <button type="button" className="vbar" aria-pressed={on} aria-label={`${props.name} ${props.value} ${props.unit}, tap for its settings`}
-        onClick={() => w.toggle(sel)}>
-        <span className="fill" style={{ height: `${pct}%`, background: props.color }} />
-        {props.played !== undefined && <span className="played" style={{ bottom: `${Math.min(1, props.played) * 100}%` }} />}
+      <button type="button" className="vbar" aria-pressed={on}
+        aria-label={`${props.name} ${props.value} ${props.unit}, ${props.output}, tap for its settings`} onClick={() => w.toggle(sel)}>
+        <span className="rail">
+          <span className="fill" style={{ height: `${pct}%`, background: props.color }} />
+          {props.played !== undefined && <span className="played" style={{ bottom: `${Math.min(1, props.played) * 100}%` }} />}
+        </span>
       </button>
       {arrow(props.down, `Lower ${props.name.toLowerCase()}`, "▼")}
-      <span className="mono muted" style={{ fontSize: 10.5, textAlign: "center" }}>max {props.max} · this session</span>
+      <span className="mono muted vmax">max {props.max}</span>
     </section>
   );
 }

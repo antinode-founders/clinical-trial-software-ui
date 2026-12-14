@@ -48,7 +48,7 @@ pane · status footer, all on one screen (no routes).
 | Workflow: hardware checks (by instrument) → screening and consent → 10 set-up steps → experiment placeholders; going back asks first | Experiment workflows (placeholders only, not designed) |
 | Steps are kept in the UI (localStorage, per session); each step allows only the energy it needs, the rest is set to 0 on entry | A backend workflow service: the step position is lost with the browser's storage |
 | Settings pane opens from a plot, a stimulation bar or a footer section; program tiers, waveform preview, display scale | Audio recording: only the consent is recorded |
-| Stimulation pane (ultrasound and current bars, ▲▼, max this session), START/STOP, energy and data-integrity footer | Limits for baseline noise, electrode impedance, reflected power: TBD, so the operator judges (coupling uses the rig's own alert) |
+| Stimulation pane, slim (104 px, option A of the stimulation-pane designs): ultrasound and current bars, ▲▼, session max; a refusal shows beside it until tapped away; START/STOP, energy and data-integrity footer | Limits for baseline noise, electrode impedance, reflected power: TBD, so the operator judges (coupling uses the rig's own alert) |
 | Session code instead of participant/study codes; `UpdateSession` for arm, screening, consent | Session file view after a restart; desktop shell and bundling (DES-0033: TBD) |
 | Submodules: `backend/` on its working branch, `design-file/` on `main` | The old trend data menu was dropped with the Live screen |
 

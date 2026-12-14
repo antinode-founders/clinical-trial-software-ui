@@ -226,20 +226,30 @@ textarea, input { user-select: text; -webkit-user-select: text; }
 .cbx.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 /* stimulation pane */
-.stimpane { flex: 0 0 176px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.stimpane { flex: 0 0 104px; position: relative; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .bar-panel { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 .bar-panel.on { border-color: var(--accent); }
-.arrow { min-height: 48px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface-2); color: var(--ink);
-  font: 400 18px/1 var(--font-data); cursor: pointer; flex: none; }
+.vhead { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.vhead .eyebrow { font-size: 10px; }
+.vhead .mono.muted { font-size: 10.5px; }
+.vhead .acc { color: var(--accent); font-weight: 600; }
+.vval { font-size: 22px; font-weight: 500; line-height: 1.15; }
+.vmax { font-size: 10px; text-align: center; }
+.arrow { min-height: 52px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface-2); color: var(--ink);
+  font-size: 18px; cursor: pointer; }
 .arrow:disabled { opacity: .3; cursor: not-allowed; }
 .arrow.blocked { opacity: .35; cursor: help; }
-.vbar { position: relative; flex: 1 1 0; min-height: 40px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg);
-  overflow: hidden; cursor: pointer; padding: 0; color: var(--ink); }
-.vbar[aria-pressed="true"] { border-color: var(--accent); }
+.vbar { flex: 1 1 0; min-height: 48px; display: flex; justify-content: center; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; cursor: pointer; }
+.vbar:hover { background: var(--surface-2); }
+.vbar .rail { position: relative; width: 22px; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg); overflow: hidden; }
+.vbar[aria-pressed="true"] .rail { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .vbar .fill { position: absolute; left: 0; right: 0; bottom: 0; opacity: .55; }
 .vbar .played { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed var(--ink); }
-.vval { text-align: center; font-size: 22px; font-weight: 500; line-height: 1.1; }
-.vval small { font-size: 12px; color: var(--muted); }
+.stimwhy { position: absolute; right: calc(100% + 8px); bottom: 0; z-index: 5; width: 280px; display: flex; align-items: flex-start;
+  gap: 8px; padding: 10px 10px 10px 12px; font-size: 13px; border-color: var(--accent); }
+.stimwhy span { flex: 1 1 0; padding-top: 4px; }
+.stimwhy .btn { flex: none; min-width: 48px; min-height: 48px; padding: 0; font-size: 20px; }
 
 /* status pane */
 .lights { display: flex; gap: 12px; flex-wrap: nowrap; overflow: hidden; }
