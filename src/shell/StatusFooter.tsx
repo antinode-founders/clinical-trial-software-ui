@@ -12,21 +12,35 @@ import { StimulationState } from "../gen/antinode/trial/v1/control_pb.js";
 import { Icon, ICONS } from "../components/controls.js";
 import { fmt } from "../model/program.js";
 import { isSelected, useWorkflow } from "../workflow/context.js";
+import { channelsInUse } from "../workflow/model.js";
 
 export type Light = "ok" | "warn" | "bad" | "off";
 export interface IntegrityItem { id: string; name: string; short: string; value: string; light: Light; note: string }
 
-/** Each data-integrity item as the backend reports it. Where the design leaves a limit TBD, the value is shown without a verdict. */
-export function integrity(rig: Rig, live: Live): IntegrityItem[] {
+/**
+ * Each data-integrity item as the backend reports it. Where the design leaves a limit TBD, the value is shown
+ * without a verdict. Clipping has a light per recording channel; a channel not in use yet (`inUse`) is off.
+ */
+export function integrity(rig: Rig, live: Live, inUse: string[] | "all" = "all"): IntegrityItem[] {
   const { status, session } = rig;
   const alerts = status?.alerts ?? [];
   const open = (id: string) => alerts.find((a) => a.alertId === id && !a.acknowledged);
   const last = live.trials[live.trials.length - 1];
-  const latest = Object.values(live.sweeps).map((s) => s[s.length - 1]).filter(Boolean);
-  // Channels by their label's first two parts (e.g. "Ch1 · SNAP"), not their ids.
-  const name = (id: string) => rig.program?.measurement?.channels.find((c) => c.channelId === id)?.label.split(" · ").slice(0, 2).join(" · ") || id;
-  const clipped = latest.filter((s) => s.clipped).map((s) => name(s.channelId));
-  const rejected = last?.measures.filter((m) => m.rejected).map((m) => name(m.channelId)) ?? [];
+  // One light per channel, named by its label (e.g. "Ch1 · SNAP · digit V" → "SNAP"), on its latest sweep only:
+  // the light, and a set-up step's Next, change with the first sweep that does or does not clip.
+  const clipping = (rig.program?.measurement?.channels ?? []).map((c): IntegrityItem => {
+    const parts = c.label.split(" · ");
+    const short = parts[1] || c.channelId;
+    const sweeps = live.sweeps[c.channelId];
+    const latest = sweeps?.[sweeps.length - 1];
+    const rejected = last?.measures.some((m) => m.channelId === c.channelId && m.rejected);
+    const used = inUse === "all" || inUse.includes(c.channelId);
+    return { id: `clipping.${c.channelId}`, name: `${short} clipping`, short: `${short} clipping`,
+      note: `${parts.slice(0, 2).join(" · ")} · amplifier clipping on the latest sweep`,
+      value: !used ? "not in use at this step" : !latest ? "no sweeps" : latest.clipped ? "clipping"
+        : rejected ? "none · last measure rejected" : "none",
+      light: !used || !latest ? "off" : latest.clipped ? "warn" : "ok" };
+  });
   const reflected = open("reflected_power");
   const compliance = open("stimulator_compliance");
   return [
@@ -35,9 +49,7 @@ export function integrity(rig: Rig, live: Live): IntegrityItem[] {
       light: reflected ? "warn" : last?.ultrasoundAmplitudePermille ? "ok" : "off" },
     { id: "compliance", name: "Stimulator compliance", short: "Compliance", note: "DS5 · out of compliance flags trials (REQ-0044)",
       value: compliance ? "out of compliance" : last?.stimulusCurrentUa ? "in compliance" : "no current", light: compliance ? "warn" : last?.stimulusCurrentUa ? "ok" : "off" },
-    { id: "clipping", name: "Amplifier clipping", short: "Clipping", note: "each channel's latest sweep",
-      value: clipped.length ? `clipped: ${clipped.join(", ")}` : rejected.length ? `rejected: ${rejected.join(", ")}` : latest.length ? "none" : "no sweeps",
-      light: clipped.length || rejected.length ? "warn" : latest.length ? "ok" : "off" },
+    ...clipping,
     { id: "load", name: "Stim electrode impedance", short: "Stim Z", note: "DS5 peak voltage over peak current · coarse · range TBD",
       value: last?.stimulusLoadOhm !== undefined ? `${fmt.num(last.stimulusLoadOhm / 1000, 1)} kΩ` : "not reported", light: "off" },
     { id: "audio", name: "Audio recording", short: "Audio", note: "time-synced audio · not yet recorded by the backend",
@@ -55,7 +67,7 @@ export function StatusFooter() {
   const e = status?.exposure;
   const limit = (id: string) => limits?.limits.find((l) => l.limitId === id)?.value;
   const isptaLimit = limit("ispta_water");
-  const items = integrity(rig, live);
+  const items = integrity(rig, live, channelsInUse(w.progress));
   const alarms = (status?.alerts ?? []).filter((a) => !a.acknowledged && a.severity === Severity.ALARM);
   const others = (status?.alerts ?? []).filter((a) => !a.acknowledged).length;
   const state = status?.stimulation ?? StimulationState.STOPPED;

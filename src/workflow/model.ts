@@ -102,6 +102,18 @@ export function isPast(p: Progress, step: number, sub?: number): boolean {
 
 export const currentSub = (p: Progress): Sub | undefined => (p.step === 2 ? SUBS[p.sub] : undefined);
 
+/**
+ * The recording channels in use at this point of the workflow, whose clipping lights count: none before the
+ * electrodes go on, only the SNAP channel while its electrodes are applied, both from the CMAP electrodes on,
+ * every channel in the experiments (user, 2026-12-15). The others are still recorded, but not judged.
+ */
+export function channelsInUse(p: Progress): string[] | "all" {
+  if (p.step >= 3) return "all";
+  if (p.step < 2) return [];
+  const at = (id: SubId) => SUBS.findIndex((s) => s.id === id);
+  return p.sub < at("snap") ? [] : p.sub < at("cmap") ? [SNAP_CHANNEL] : [SNAP_CHANNEL, CMAP_CHANNEL];
+}
+
 /** Which amplitudes the stimulation pane may change now. */
 export function allows(p: Progress): { current: boolean; ultrasound: boolean } {
   if (p.step === 3) return { current: true, ultrasound: true };

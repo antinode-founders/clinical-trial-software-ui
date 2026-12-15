@@ -55,7 +55,7 @@ pane · status footer, all on one screen (no routes).
 | Submodules: `backend/` on its working branch, `design-file/` on `main` | The old trend data menu was dropped with the Live screen |
 | Header: safety chain is the controller link | Emergency stop and participant stop switch: none for now (user, 2026-12-15); no checks, no header tags |
 | No scrolling at 1440 × 900 on any workflow step or settings view (checked against the simulator, light and dark): the left pane widens to 600 px while a program's settings are open, with four control columns | |
-| SNAP and CMAP electrode steps: Next waits until that step's own channel's latest sweep does not clip (reason shown under the instructions); either step may be skipped. The DS5 is enabled only while trials deliver current | Baseline noise limit: TBD |
+| One clipping light per channel (footer and Data integrity), on its latest sweep; a channel is judged only once its electrodes are on (SNAP from the SNAP step, CMAP from the CMAP step), the others show off. SNAP and CMAP electrode steps: Next waits until that step's own channel's light is clear (reason shown under the instructions); either step may be skipped. The DS5 is enabled only while trials deliver current | Baseline noise limit: TBD |
 | Settings apply as they are made (no Live, Apply or Revert); a plot's settings are its own channel's; a reason (refusal, error) shows over the pane's foot until tapped away, not in a message box | Nothing is locked while stimulating yet (user, 2026-12-15); the backend would decide |
 
 The design file's latest changes are on its `claude/confident-shannon-7nn9ta`

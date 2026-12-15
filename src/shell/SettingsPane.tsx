@@ -13,7 +13,7 @@ import { SCALES_UV, useDcOff, useScale, uv } from "../model/display.js";
 import { fmt } from "../model/program.js";
 import { ProgramPanel } from "../components/ProgramPanel.js";
 import { useWorkflow, type Selection } from "../workflow/context.js";
-import { currentSub, SUBS, TOPS } from "../workflow/model.js";
+import { channelsInUse, currentSub, SUBS, TOPS } from "../workflow/model.js";
 import { integrity } from "./StatusFooter.js";
 import { BackConfirm } from "./WorkflowPane.js";
 
@@ -126,12 +126,13 @@ function EnergyDetails() {
 function IntegrityDetails() {
   const rig = useRig();
   const live = useLive();
+  const w = useWorkflow();
   const { status, session } = rig;
   const sid = session?.sessionId ?? "";
   return <>
     {/* One item a block: light and name, the value on its own line, the note under it (user, 2026-12-15: the
         three side by side overlapped). */}
-    {integrity(rig, live).map((i) => (
+    {integrity(rig, live, channelsInUse(w.progress)).map((i) => (
       <div key={i.id} className="integ">
         <span className={`lt ${i.light}`} aria-label={i.light}>{i.light === "ok" ? "✓" : i.light === "off" ? "•" : "!"}</span>
         <strong>{i.name}</strong>

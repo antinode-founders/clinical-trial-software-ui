@@ -116,6 +116,15 @@ describe("workflow", () => {
     expect(SUBS.filter((s) => s.skippable).map((s) => [s.id, s.channel])).toEqual([["snap", "snap_digit_v"], ["cmap", "cmap_adm"]]);
   });
 
+  it("judges clipping only on the channels whose electrodes are on", async () => {
+    const { channelsInUse, START } = await import("../workflow/model.js");
+    expect(channelsInUse(START)).toEqual([]);
+    expect(channelsInUse({ ...START, step: 2, sub: 1 })).toEqual([]);
+    expect(channelsInUse({ ...START, step: 2, sub: 2 })).toEqual(["snap_digit_v"]);
+    expect(channelsInUse({ ...START, step: 2, sub: 3 })).toEqual(["snap_digit_v", "cmap_adm"]);
+    expect(channelsInUse({ ...START, step: 3 })).toBe("all");
+  });
+
   it("screens healthy volunteers: one exclusion item, no inclusion criteria, then consent", async () => {
     const { CONSENT_ITEMS, SCREENED_ITEMS, SCREENING } = await import("../workflow/model.js");
     expect(SCREENING.map((g) => g.group)).toEqual(["Exclusion criteria · none apply", "Consent"]);
