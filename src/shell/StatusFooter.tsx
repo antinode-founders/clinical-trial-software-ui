@@ -59,6 +59,12 @@ export function StatusFooter() {
   const state = status?.stimulation ?? StimulationState.STOPPED;
   const running = state === StimulationState.RUNNING;
   const sid = session?.sessionId ?? "";
+  // Why Start trials is not available, if it is not: shown on hover, since a disabled button says nothing itself.
+  // Nothing is stimulated during the hardware checks or screening; trials start from participant set-up.
+  const notYet = !session ? "Open a session first."
+    : w.progress.step < 2 ? "Trials start from participant set-up: nothing is stimulated during the hardware checks or clinical screening."
+    : !control.held ? "Take control first."
+    : "";
 
   const call = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -95,10 +101,13 @@ export function StatusFooter() {
         {running || state === StimulationState.PAUSED
           ? <button type="button" className="btn stop" disabled={!control.held || busy}
               onClick={() => void call(() => api.stimulation.stopStimulation({ sessionId: sid }))}>STOP</button>
-          : <button type="button" className="btn primary start" disabled={!control.held || !session || busy}
-              onClick={() => void call(async () => { await api.stimulation.startStimulation({ sessionId: sid }); await rig.refreshProgram(); })}>
-              Start trials
-            </button>}
+          : <span title={notYet || undefined} style={{ display: "inline-flex" }}>
+              <button type="button" className="btn primary start" disabled={!!notYet || busy} aria-describedby={notYet ? "start-why" : undefined}
+                onClick={() => void call(async () => { await api.stimulation.startStimulation({ sessionId: sid }); await rig.refreshProgram(); })}>
+                Start trials
+              </button>
+              {notYet && <span id="start-why" hidden>{notYet}</span>}
+            </span>}
       </div>
     </footer>
   );
