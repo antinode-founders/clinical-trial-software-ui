@@ -151,77 +151,76 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
 
       <div style={{ flex: "1 1 0", minHeight: 0, padding: "4px 2px 0" }}>
         <div className="controls">
-          {tier === "stim" && sub.stim === "us" && <>
-            <Segmented label="Output" value={us.output} pick={(v) => act((d) => { d.stimulation!.ultrasound!.output = v; })}
-              options={[{ value: UltrasoundOutput.ON, label: "On" }, { value: UltrasoundOutput.SHAM, label: "Sham", sub: "blinded control" }]} />
-            {/* The carrier is the fitted transducer's, chosen at set-up; it is shown, not chosen, here. */}
-            <Segmented label="Frequency" value={us.frequencyHz} onChange={() => undefined}
-              options={[{ value: us.frequencyHz, label: fmt.mhz(us.frequencyHz), sub: `MHz${fitted ? ` · ${fitted.model}` : ""}` }]} />
-            <Stepper className="span2" label="Amplitude" value={fmt.percent(us.amplitudePermille)} unit="% drive"
-              onDec={act((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, -1, undefined, ranges.ultrasoundAmplitudeStepPermille); })}
-              onInc={act((d) => { d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, 1, ranges.maxUltrasoundAmplitudePermille, ranges.ultrasoundAmplitudeStepPermille); })}
-              canInc={us.amplitudePermille < ranges.maxUltrasoundAmplitudePermille} />
-            <Stepper label="Pulse duration" value={fmt.ms(us.pulseDurationUs)} unit="ms"
-              onDec={act((d) => { d.stimulation!.ultrasound!.pulseDurationUs = stepRange(caps.ultrasoundPulseDurationUs, us.pulseDurationUs, -1); })}
-              onInc={act((d) => { d.stimulation!.ultrasound!.pulseDurationUs = stepRange(caps.ultrasoundPulseDurationUs, us.pulseDurationUs, 1); })} />
-            {us.envelope.case === "tukey" && (() => {
-              const ramp = us.envelope.value.rampPermille;
-              const setRamp = (r: number) => act((d) => { d.stimulation!.ultrasound!.envelope = { case: "tukey", value: create(TukeyEnvelopeSchema, { rampPermille: r }) }; });
-              return <Stepper label="Ramp, each end" value={fmt.percent(ramp)} unit="%"
-                onDec={setRamp(Math.max(10, ramp - 10))} onInc={setRamp(Math.min(500, ramp + 10))} />;
-            })()}
-            {us.envelope.case !== "tukey" && <div />}
-            <Segmented className="span2" label="Pulse shape" value={us.envelope.case}
-              pick={(v) => act((d) => {
-                d.stimulation!.ultrasound!.envelope =
-                  v === "tukey" ? { case: "tukey", value: create(TukeyEnvelopeSchema, { rampPermille: 100 }) }
-                  : v === "hann" ? { case: "hann", value: create(HannEnvelopeSchema) }
-                  : { case: "rectangular", value: create(RectangularEnvelopeSchema) };
-              })}
-              options={[
-                { value: "rectangular", label: "Rectangular", icon: <ShapeIcon d={SHAPES.rectangular} color={US} /> },
-                { value: "tukey", label: "Tapered", icon: <ShapeIcon d={SHAPES.tukey} color={US} /> },
-                { value: "hann", label: "Hann", icon: <ShapeIcon d={SHAPES.hann} color={US} /> },
-              ]} />
-          </>}
+          {tier === "stim" && sub.stim === "us" && (() => {
+            // Enabled, the generator plays the burst (or, sham, the trial runs as if it did); disabled, no RF and
+            // the burst keeps its slot, so the stimulus and recording keep their timing. The amplitude is the
+            // ultrasound bar's, and starts from 0 either way. An uncalibrated transducer can only be sham.
+            const usOn = us.output !== UltrasoundOutput.OFF;
+            const enable = (on: boolean) => {
+              const to = (output: UltrasoundOutput) => act((d) => { d.stimulation!.ultrasound!.output = output; d.stimulation!.ultrasound!.amplitudePermille = 0; });
+              if (!on) return to(UltrasoundOutput.OFF);
+              const active = to(UltrasoundOutput.ON);
+              return active.blocked ? to(UltrasoundOutput.SHAM) : active;
+            };
+            return <>
+              <Toggle className="span2" on={usOn} pick={enable}>
+                <span style={{ fontSize: 14, fontWeight: 600 }}>Enable ultrasound</span>
+              </Toggle>
+              <p className="span2 muted" style={{ margin: 0, fontSize: 12, alignSelf: "center" }}>
+                {usOn ? "The burst plays each trial, from 0 % drive. Set the drive on the ultrasound bar." : "No ultrasound. The stimulus and recording keep their timing."}
+              </p>
+              <fieldset className="contents" disabled={!usOn}>
+                <Segmented className="span2" label="Delivery" value={usOn ? us.output : UltrasoundOutput.ON} pick={(v) => act((d) => { d.stimulation!.ultrasound!.output = v; })}
+                  options={[{ value: UltrasoundOutput.ON, label: "Active" }, { value: UltrasoundOutput.SHAM, label: "Sham", sub: "blinded control" }]} />
+                {/* The carrier is the fitted transducer's, chosen at set-up; it is shown, not chosen, here. */}
+                <Segmented className="span2" label="Frequency" value={us.frequencyHz} onChange={() => undefined}
+                  options={[{ value: us.frequencyHz, label: fmt.mhz(us.frequencyHz), sub: `MHz${fitted ? ` · ${fitted.model}` : ""}` }]} />
+                <Stepper label="Pulse duration" value={fmt.ms(us.pulseDurationUs)} unit="ms"
+                  onDec={act((d) => { d.stimulation!.ultrasound!.pulseDurationUs = stepRange(caps.ultrasoundPulseDurationUs, us.pulseDurationUs, -1); })}
+                  onInc={act((d) => { d.stimulation!.ultrasound!.pulseDurationUs = stepRange(caps.ultrasoundPulseDurationUs, us.pulseDurationUs, 1); })} />
+                {us.envelope.case === "tukey" ? (() => {
+                  const ramp = us.envelope.value.rampPermille;
+                  const setRamp = (r: number) => act((d) => { d.stimulation!.ultrasound!.envelope = { case: "tukey", value: create(TukeyEnvelopeSchema, { rampPermille: r }) }; });
+                  return <Stepper label="Ramp, each end" value={fmt.percent(ramp)} unit="%"
+                    onDec={setRamp(Math.max(10, ramp - 10))} onInc={setRamp(Math.min(500, ramp + 10))} />;
+                })() : <div className="stepctl" />}
+                <Segmented className="span2 full" label="Pulse shape" value={us.envelope.case}
+                  pick={(v) => act((d) => {
+                    d.stimulation!.ultrasound!.envelope =
+                      v === "tukey" ? { case: "tukey", value: create(TukeyEnvelopeSchema, { rampPermille: 100 }) }
+                      : v === "hann" ? { case: "hann", value: create(HannEnvelopeSchema) }
+                      : { case: "rectangular", value: create(RectangularEnvelopeSchema) };
+                  })}
+                  options={[
+                    { value: "rectangular", label: "Rectangular", icon: <ShapeIcon d={SHAPES.rectangular} color={US} /> },
+                    { value: "tukey", label: "Tapered", icon: <ShapeIcon d={SHAPES.tukey} color={US} /> },
+                    { value: "hann", label: "Hann", icon: <ShapeIcon d={SHAPES.hann} color={US} /> },
+                  ]} />
+              </fieldset>
+            </>;
+          })()}
 
           {tier === "stim" && sub.stim === "el" && <>
             {/* Enabled, the stimulator's output is on while trials run, at 0 mA too; disabled, it is off and no
-                stimulus is played, at the same moment in the trial. Either way the current starts from 0 mA. */}
+                stimulus is played, at the same moment in the trial. The current is the current bar's, and starts
+                from 0 mA either way. */}
             <Toggle className="span2" on={el.output === ElectricalOutput.ON}
               pick={(on) => act((d) => { d.stimulation!.electrical!.output = on ? ElectricalOutput.ON : ElectricalOutput.OFF; d.stimulation!.electrical!.amplitudeUa = 0; })}>
               <span style={{ fontSize: 14, fontWeight: 600 }}>Enable stimulation</span>
             </Toggle>
             <p className="span2 muted" style={{ margin: 0, fontSize: 12, alignSelf: "center" }}>
-              {el.output === ElectricalOutput.ON ? "The stimulator is enabled while trials run, from 0 mA." : "The stimulator is off. The recording keeps its timing from the ultrasound."}
+              {el.output === ElectricalOutput.ON ? "The stimulator is enabled while trials run, from 0 mA. Set the current on the current bar." : "The stimulator is off. The recording keeps its timing from the ultrasound."}
             </p>
             {/* While stimulation is disabled, its settings are too (display: contents keeps the grid). */}
             <fieldset className="contents" disabled={el.output !== ElectricalOutput.ON}>
             <Stepper label="Pulse width" value={String(el.pulseWidthUs)} unit="µs"
               onDec={act((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, -1); })}
               onInc={act((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, 1); })} />
-            <Stepper className="span2" label="Amplitude" value={fmt.mA(el.amplitudeUa)} unit="mA"
-              onDec={act((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, -1, undefined, ranges.stimulusCurrentStepUa); })}
-              onInc={act((d) => { d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, 1, ranges.maxStimulusCurrentUa, ranges.stimulusCurrentStepUa); })}
-              canInc={el.amplitudeUa < ranges.maxStimulusCurrentUa} />
-            <Segmented className="span2" label="Pulse shape" value={el.shape.case}
-              pick={(v) => act((d) => {
-                // The gap carries over between the two biphasic shapes.
-                const gap = el.shape.case === "biphasicSymmetric" || el.shape.case === "biphasicAsymmetric" ? el.shape.value.interphaseGapUs : 0;
-                const ratio = el.shape.case === "biphasicAsymmetric" ? el.shape.value.widthRatio : 4;
-                d.stimulation!.electrical!.shape =
-                  v === "monophasic" ? { case: "monophasic", value: create(MonophasicPulseSchema) }
-                  : v === "biphasicAsymmetric" ? { case: "biphasicAsymmetric", value: create(BiphasicAsymmetricPulseSchema, { widthRatio: ratio, interphaseGapUs: gap }) }
-                  : { case: "biphasicSymmetric", value: create(BiphasicSymmetricPulseSchema, { interphaseGapUs: gap }) };
-              })}
-              // Only the shapes the backend offers: charge-balanced ones (REQ-0035).
+            <Segmented className="span2" label="Polarity" value={el.polarity} pick={(v) => act((d) => { d.stimulation!.electrical!.polarity = v; })}
               options={[
-                { value: "monophasic", field: "monophasic", label: "Monophasic", icon: <ShapeIcon d={SHAPES.monophasic} color={ST} /> },
-                { value: "biphasicSymmetric", field: "biphasic_symmetric", label: "Biphasic", icon: <ShapeIcon d={SHAPES.biphasic} color={ST} /> },
-                { value: "biphasicAsymmetric", field: "biphasic_asymmetric", label: "Asymmetric",
-                  sub: `1 : ${el.shape.case === "biphasicAsymmetric" ? el.shape.value.widthRatio : 4}`,
-                  icon: <ShapeIcon d={SHAPES.asymmetric} color={ST} /> },
-              ].filter((o) => caps.stimulusShapes.includes(o.field)).map(({ field: _, ...o }) => o)} />
+                { value: Polarity.CATHODIC_FIRST, label: "Cathodic first", icon: <ShapeIcon d={SHAPES.cathodicFirst} color={ST} /> },
+                { value: Polarity.ANODIC_FIRST, label: "Anodic first", icon: <ShapeIcon d={SHAPES.anodicFirst} color={ST} /> },
+              ]} />
             {(el.shape.case === "biphasicSymmetric" || el.shape.case === "biphasicAsymmetric") && (() => {
               const shape = el.shape;
               const gap = shape.value.interphaseGapUs;
@@ -241,14 +240,27 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
                   return <Stepper label="Width ratio" value={`1 : ${ratio}`}
                     onDec={setRatio(-1)} onInc={setRatio(1)}
                     canDec={ratio > Number(caps.stimulusWidthRatio?.min ?? 0)} canInc={ratio < Number(caps.stimulusWidthRatio?.max ?? 0)} />;
-                })() : <div />}
+                })() : <div className="stepctl" />}
               </>;
             })()}
-            <Segmented className="span2" label="Polarity" value={el.polarity} pick={(v) => act((d) => { d.stimulation!.electrical!.polarity = v; })}
+            <Segmented className="span2 full" label="Pulse shape" value={el.shape.case}
+              pick={(v) => act((d) => {
+                // The gap carries over between the two biphasic shapes.
+                const gap = el.shape.case === "biphasicSymmetric" || el.shape.case === "biphasicAsymmetric" ? el.shape.value.interphaseGapUs : 0;
+                const ratio = el.shape.case === "biphasicAsymmetric" ? el.shape.value.widthRatio : 4;
+                d.stimulation!.electrical!.shape =
+                  v === "monophasic" ? { case: "monophasic", value: create(MonophasicPulseSchema) }
+                  : v === "biphasicAsymmetric" ? { case: "biphasicAsymmetric", value: create(BiphasicAsymmetricPulseSchema, { widthRatio: ratio, interphaseGapUs: gap }) }
+                  : { case: "biphasicSymmetric", value: create(BiphasicSymmetricPulseSchema, { interphaseGapUs: gap }) };
+              })}
+              // Only the shapes the backend offers: charge-balanced ones (REQ-0035).
               options={[
-                { value: Polarity.CATHODIC_FIRST, label: "Cathodic first", icon: <ShapeIcon d={SHAPES.cathodicFirst} color={ST} /> },
-                { value: Polarity.ANODIC_FIRST, label: "Anodic first", icon: <ShapeIcon d={SHAPES.anodicFirst} color={ST} /> },
-              ]} />
+                { value: "monophasic", field: "monophasic", label: "Monophasic", icon: <ShapeIcon d={SHAPES.monophasic} color={ST} /> },
+                { value: "biphasicSymmetric", field: "biphasic_symmetric", label: "Biphasic", icon: <ShapeIcon d={SHAPES.biphasic} color={ST} /> },
+                { value: "biphasicAsymmetric", field: "biphasic_asymmetric", label: "Asymmetric",
+                  sub: `1 : ${el.shape.case === "biphasicAsymmetric" ? el.shape.value.widthRatio : 4}`,
+                  icon: <ShapeIcon d={SHAPES.asymmetric} color={ST} /> },
+              ].filter((o) => caps.stimulusShapes.includes(o.field)).map(({ field: _, ...o }) => o)} />
             </fieldset>
           </>}
 

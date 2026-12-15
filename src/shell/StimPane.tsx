@@ -55,7 +55,8 @@ export function StimPane() {
   const usStep = (by: -1 | 1) => step((d) => {
     d.stimulation!.ultrasound!.amplitudePermille = stepRange(caps.ultrasoundAmplitudePermille, us.amplitudePermille, by,
       ranges.maxUltrasoundAmplitudePermille, ranges.ultrasoundAmplitudeStepPermille);
-  }, can.ultrasound, "The ultrasound is not changed in this step.");
+  }, can.ultrasound && us.output !== UltrasoundOutput.OFF,
+  can.ultrasound ? "Ultrasound is disabled. Tap the bar and enable it in its settings." : "The ultrasound is not changed in this step.");
   const elStep = (by: -1 | 1) => step((d) => {
     d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, by,
       ranges.maxStimulusCurrentUa, ranges.stimulusCurrentStepUa);
@@ -68,7 +69,7 @@ export function StimPane() {
         value={fmt.percent(us.amplitudePermille)} unit="%" fraction={us.amplitudePermille / (ranges.maxUltrasoundAmplitudePermille || 1)}
         played={last?.ultrasoundAmplitudePermille !== undefined ? last.ultrasoundAmplitudePermille / (ranges.maxUltrasoundAmplitudePermille || 1) : undefined}
         max={`${fmt.percent(ranges.maxUltrasoundAmplitudePermille)} %`}
-        output={us.output === UltrasoundOutput.SHAM ? "SHAM" : running && us.amplitudePermille > 0 ? "ON" : "OFF"}
+        output={us.output === UltrasoundOutput.OFF ? "OFF" : us.output === UltrasoundOutput.SHAM ? "SHAM" : running ? "ON" : "ENABLED"}
         up={usStep(1)} down={usStep(-1)} setWhy={setMessage} />
       <Bar name="Current" which="el" color="var(--series-2)"
         value={fmt.mA(el.amplitudeUa)} unit="mA" fraction={el.amplitudeUa / (ranges.maxStimulusCurrentUa || 1)}
