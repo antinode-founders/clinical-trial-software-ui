@@ -89,11 +89,11 @@ export function Segmented<T>(props: {
   );
 }
 
-export function Toggle(props: { on: boolean; onChange?: (on: boolean) => void; pick?: (on: boolean) => Act; children: ReactNode }) {
+export function Toggle(props: { on: boolean; onChange?: (on: boolean) => void; pick?: (on: boolean) => Act; children: ReactNode; className?: string }) {
   const why = useContext(WhyContext);
   const a = props.pick?.(!props.on);
   return (
-    <button type="button" className={a?.blocked ? "toggle blocked" : "toggle"} aria-pressed={props.on}
+    <button type="button" className={`toggle${a?.blocked ? " blocked" : ""}${props.className ? ` ${props.className}` : ""}`} aria-pressed={props.on}
       aria-disabled={a?.blocked ? true : undefined}
       onClick={() => (a?.blocked ? why(a.blocked) : a ? a() : props.onChange?.(!props.on))}>
       <span className="sw" />

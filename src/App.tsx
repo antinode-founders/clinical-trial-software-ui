@@ -6,6 +6,7 @@ import { api } from "./api/client.js";
 import { LiveProvider } from "./api/live.js";
 import { RigProvider, useRig } from "./api/rig.js";
 import { Header } from "./components/Header.js";
+import { ElectricalOutput } from "./gen/antinode/trial/v1/program_pb.js";
 import { edited } from "./model/program.js";
 import { DataPane } from "./shell/DataPane.js";
 import { SettingsPane } from "./shell/SettingsPane.js";
@@ -29,7 +30,7 @@ export function App() {
 
 function Shell() {
   const w = useWorkflow();
-  useZeroOutsideStep();
+  useStepStimulation();
   return (
     <div className="screen">
       <Header />
@@ -47,8 +48,13 @@ function Shell() {
   );
 }
 
-/** Entering a step that does not allow an amplitude brings that amplitude to zero, so nothing is left on from an earlier step. */
-function useZeroOutsideStep() {
+/**
+ * On entering a step: an amplitude the step does not allow goes to zero, so nothing is left on from an earlier
+ * step. Before the experiments, stimulation is disabled where the step allows no current (the stimulator off,
+ * e.g. while the SNAP and CMAP electrodes go on) and enabled at 0 mA where it does; within the step, and in the
+ * experiments, the operator switches it.
+ */
+function useStepStimulation() {
   const rig = useRig();
   const w = useWorkflow();
   const { program, session, control } = rig;
@@ -57,10 +63,17 @@ function useZeroOutsideStep() {
     if (!program || !session || !control.held) return;
     const can = allows(p);
     const el = program.stimulation?.electrical?.amplitudeUa ?? 0;
+    const elOn = program.stimulation?.electrical?.output === ElectricalOutput.ON;
     const us = program.stimulation?.ultrasound?.amplitudePermille ?? 0;
-    if ((can.current || el === 0) && (can.ultrasound || us === 0)) return;
+    const switchEl = p.step < 3 && can.current !== elOn;
+    if (!switchEl && (can.current || el === 0) && (can.ultrasound || us === 0)) return;
     const zeroed = edited(program, (d) => {
-      if (!can.current) d.stimulation!.electrical!.amplitudeUa = 0;
+      const e = d.stimulation!.electrical!;
+      if (switchEl) {
+        e.output = can.current ? ElectricalOutput.ON : ElectricalOutput.OFF;
+        e.amplitudeUa = 0;
+      }
+      if (!can.current) e.amplitudeUa = 0;
       if (!can.ultrasound) d.stimulation!.ultrasound!.amplitudePermille = 0;
     });
     void api.program.applyProgram({ sessionId: session.sessionId, program: zeroed, baseRevision: program.revision })

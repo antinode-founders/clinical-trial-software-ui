@@ -59,7 +59,8 @@ export function StimPane() {
   const elStep = (by: -1 | 1) => step((d) => {
     d.stimulation!.electrical!.amplitudeUa = stepRange(caps.stimulusAmplitudeUa, el.amplitudeUa, by,
       ranges.maxStimulusCurrentUa, ranges.stimulusCurrentStepUa);
-  }, can.current, "The stimulus current is not changed in this step.");
+  }, can.current && el.output === ElectricalOutput.ON,
+  can.current ? "Stimulation is disabled. Tap the bar and enable it in its settings." : "The stimulus current is not changed in this step.");
 
   return (
     <aside className="stimpane" aria-label="Stimulation">
@@ -73,7 +74,7 @@ export function StimPane() {
         value={fmt.mA(el.amplitudeUa)} unit="mA" fraction={el.amplitudeUa / (ranges.maxStimulusCurrentUa || 1)}
         played={last?.stimulusCurrentUa !== undefined ? last.stimulusCurrentUa / (ranges.maxStimulusCurrentUa || 1) : undefined}
         max={`${fmt.mA(ranges.maxStimulusCurrentUa)} mA`}
-        output={el.output !== ElectricalOutput.ON ? "OFF" : running && el.amplitudeUa > 0 ? "ON" : "OFF"}
+        output={el.output !== ElectricalOutput.ON ? "OFF" : running ? "ON" : "ENABLED"}
         up={elStep(1)} down={elStep(-1)} setWhy={setMessage} />
       {message && (
         <div className="panel stimwhy" role="alert">

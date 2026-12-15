@@ -19,7 +19,8 @@ export interface IntegrityItem { id: string; name: string; short: string; value:
 
 /**
  * Each data-integrity item as the backend reports it. Where the design leaves a limit TBD, the value is shown
- * without a verdict. Clipping has a light per recording channel; a channel not in use yet (`inUse`) is off.
+ * without a verdict. Clipping has a light per recording channel, shown only for the channels in use (`inUse`):
+ * on the SNAP electrode step only the SNAP light shows, the one its Next waits on (user, 2026-12-15).
  */
 export function integrity(rig: Rig, live: Live, inUse: string[] | "all" = "all"): IntegrityItem[] {
   const { status, session } = rig;
@@ -28,18 +29,17 @@ export function integrity(rig: Rig, live: Live, inUse: string[] | "all" = "all")
   const last = live.trials[live.trials.length - 1];
   // One light per channel, named by its label (e.g. "Ch1 · SNAP · digit V" → "SNAP"), on its latest sweep only:
   // the light, and a set-up step's Next, change with the first sweep that does or does not clip.
-  const clipping = (rig.program?.measurement?.channels ?? []).map((c): IntegrityItem => {
+  const clipping = (rig.program?.measurement?.channels ?? [])
+    .filter((c) => inUse === "all" || inUse.includes(c.channelId)).map((c): IntegrityItem => {
     const parts = c.label.split(" · ");
     const short = parts[1] || c.channelId;
     const sweeps = live.sweeps[c.channelId];
     const latest = sweeps?.[sweeps.length - 1];
     const rejected = last?.measures.some((m) => m.channelId === c.channelId && m.rejected);
-    const used = inUse === "all" || inUse.includes(c.channelId);
     return { id: `clipping.${c.channelId}`, name: `${short} clipping`, short: `${short} clipping`,
       note: `${parts.slice(0, 2).join(" · ")} · amplifier clipping on the latest sweep`,
-      value: !used ? "not in use at this step" : !latest ? "no sweeps" : latest.clipped ? "clipping"
-        : rejected ? "none · last measure rejected" : "none",
-      light: !used || !latest ? "off" : latest.clipped ? "warn" : "ok" };
+      value: !latest ? "no sweeps" : latest.clipped ? "clipping" : rejected ? "none · last measure rejected" : "none",
+      light: !latest ? "off" : latest.clipped ? "warn" : "ok" };
   });
   const reflected = open("reflected_power");
   const compliance = open("stimulator_compliance");

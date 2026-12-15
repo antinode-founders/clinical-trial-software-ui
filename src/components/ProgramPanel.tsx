@@ -186,8 +186,17 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
           </>}
 
           {tier === "stim" && sub.stim === "el" && <>
-            <Segmented label="Output" value={el.output} pick={(v) => act((d) => { d.stimulation!.electrical!.output = v; })}
-              options={[{ value: ElectricalOutput.ON, label: "On" }, { value: ElectricalOutput.OFF, label: "Off" }]} />
+            {/* Enabled, the stimulator's output is on while trials run, at 0 mA too; disabled, it is off and no
+                stimulus is played, at the same moment in the trial. Either way the current starts from 0 mA. */}
+            <Toggle className="span2" on={el.output === ElectricalOutput.ON}
+              pick={(on) => act((d) => { d.stimulation!.electrical!.output = on ? ElectricalOutput.ON : ElectricalOutput.OFF; d.stimulation!.electrical!.amplitudeUa = 0; })}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>Enable stimulation</span>
+            </Toggle>
+            <p className="span2 muted" style={{ margin: 0, fontSize: 12, alignSelf: "center" }}>
+              {el.output === ElectricalOutput.ON ? "The stimulator is enabled while trials run, from 0 mA." : "The stimulator is off. The recording keeps its timing from the ultrasound."}
+            </p>
+            {/* While stimulation is disabled, its settings are too (display: contents keeps the grid). */}
+            <fieldset className="contents" disabled={el.output !== ElectricalOutput.ON}>
             <Stepper label="Pulse width" value={String(el.pulseWidthUs)} unit="µs"
               onDec={act((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, -1); })}
               onInc={act((d) => { d.stimulation!.electrical!.pulseWidthUs = stepRange(caps.stimulusPulseWidthUs, el.pulseWidthUs, 1); })} />
@@ -240,6 +249,7 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
                 { value: Polarity.CATHODIC_FIRST, label: "Cathodic first", icon: <ShapeIcon d={SHAPES.cathodicFirst} color={ST} /> },
                 { value: Polarity.ANODIC_FIRST, label: "Anodic first", icon: <ShapeIcon d={SHAPES.anodicFirst} color={ST} /> },
               ]} />
+            </fieldset>
           </>}
 
           {tier === "stim" && sub.stim === "tim" && <>
