@@ -7,11 +7,9 @@ import { useRig } from "../api/rig.js";
 import { StimulationState } from "../gen/antinode/trial/v1/control_pb.js";
 import type { TrialRecord } from "../gen/antinode/trial/v1/data_pb.js";
 import { Arm } from "../gen/antinode/trial/v1/session_pb.js";
-import type { SubId } from "../workflow/model.js";
+import { CMAP_CHANNEL as CMAP, SNAP_CHANNEL as SNAP, type SubId } from "../workflow/model.js";
 import { ArmPicture, LeadLegend } from "./ArmPicture.js";
 import { ActivationTile, channelColor, ResponseTile, RollingTile } from "./plots.js";
-
-const SNAP = "snap_digit_v", CMAP = "cmap_adm";
 
 export function SetupStep({ id, since }: { id: SubId; since: TrialRecord[] }) {
   const { session, program } = useRig();

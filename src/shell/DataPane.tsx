@@ -6,7 +6,6 @@ import { useLive } from "../api/live.js";
 import { useRig } from "../api/rig.js";
 import { SessionState } from "../gen/antinode/trial/v1/session_pb.js";
 import { SessionFile } from "./SessionFile.js";
-import { integrity } from "./StatusFooter.js";
 import { HardwareChecks } from "../steps/HardwareChecks.js";
 import { Screening, screeningDone } from "../steps/Screening.js";
 import { Experiments, SetupStep } from "../steps/Setup.js";
@@ -31,6 +30,7 @@ export function DataPane() {
   const top = TOPS[p.step];
   let eyebrow: string, title: string, text: string, next = "Next", ready = true;
   let why = "";  // why Next is not available, shown on hover
+  let skippable = top.skippable;
   if (p.step === 0) {
     eyebrow = "Step 1 of 4 · may be skipped"; title = top.name;
     text = session ? "Run with the participant away from the rig. Each instrument passes only when all of its checks pass." : "Open the session first.";
@@ -42,12 +42,15 @@ export function DataPane() {
   } else if (p.step === 2) {
     const s = SUBS[p.sub];
     eyebrow = `Step 3 · participant set-up · ${p.sub + 1} of ${SUBS.length}`; title = s.title; text = s.text; next = s.next;
-    // The footer's clipping light, as it shows it.
-    const clip = integrity(rig, live).find((i) => i.id === "clipping");
-    const clipping = clip?.light === "warn";
+    skippable = !!s.skippable;
+    // Only the step's own channel counts, and only its latest sweep: the CMAP input clips while the SNAP
+    // electrodes go on, and Next opens as soon as a sweep comes in that does not clip (user, 2026-12-15).
+    const sweeps = s.channel ? live.sweeps[s.channel] : undefined;
+    const clipping = !!sweeps?.[sweeps.length - 1]?.clipped;
     ready = setupReady(s.id, session?.metadata?.arm, since, clipping);
-    if ((s.id === "snap" || s.id === "cmap") && clipping) {
-      why = `The clipping indicator is on (${clip!.value}). Check the electrodes and the amplifier gain; Next unlocks once no clipping is seen.`;
+    if (clipping) {
+      const label = rig.program?.measurement?.channels.find((c) => c.channelId === s.channel)?.label.split(" · ").slice(0, 2).join(" · ") || s.channel;
+      why = `${label} is clipping. Check the electrodes and the amplifier gain; Next unlocks with the first sweep that does not clip.`;
     }
   } else {
     eyebrow = "Step 4 of 4"; title = top.name; text = "Set-up is complete. The experiment workflows are not designed yet.";
@@ -60,8 +63,9 @@ export function DataPane() {
           <p className="eyebrow" style={{ color: "var(--accent)" }}>{eyebrow}</p>
           <h1>{title}</h1>
           <p className="steptext">{text}</p>
+          {why && <p className="steptext" style={{ color: "var(--ink)", fontWeight: 600 }}>{why}</p>}
         </div>
-        {top.skippable && <button type="button" className="btn" disabled={!session} onClick={() => w.next("skipped")}>Skip</button>}
+        {skippable && <button type="button" className="btn" disabled={!session} onClick={() => w.next("skipped")}>Skip</button>}
         {p.step === 2 && p.sub > 0 && <button type="button" className="btn" onClick={() => w.back(2, p.sub - 1)}>Back</button>}
         {p.step < 3 && (
           // A disabled button gets no mouse events, so the reason is on a wrapper.

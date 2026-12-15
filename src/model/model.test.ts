@@ -112,6 +112,8 @@ describe("workflow", () => {
       expect(setupReady(id, undefined, [], true)).toBe(false);
     }
     expect(setupReady("locate", undefined, [], true)).toBe(true);  // only the electrode steps
+    const { SUBS } = await import("../workflow/model.js");
+    expect(SUBS.filter((s) => s.skippable).map((s) => [s.id, s.channel])).toEqual([["snap", "snap_digit_v"], ["cmap", "cmap_adm"]]);
   });
 
   it("screens healthy volunteers: one exclusion item, no inclusion criteria, then consent", async () => {

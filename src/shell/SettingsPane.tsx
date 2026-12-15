@@ -129,14 +129,14 @@ function IntegrityDetails() {
   const { status, session } = rig;
   const sid = session?.sessionId ?? "";
   return <>
+    {/* One item a block: light and name, the value on its own line, the note under it (user, 2026-12-15: the
+        three side by side overlapped). */}
     {integrity(rig, live).map((i) => (
-      <div key={i.id} className="row" style={{ minHeight: 52, borderBottom: "1px solid var(--rule)" }}>
+      <div key={i.id} className="integ">
         <span className={`lt ${i.light}`} aria-label={i.light}>{i.light === "ok" ? "✓" : i.light === "off" ? "•" : "!"}</span>
-        <span style={{ flex: "1 1 0", minWidth: 0 }}>
-          <span style={{ display: "block", fontWeight: 600, fontSize: 13 }}>{i.name}</span>
-          <span className="mono muted" style={{ fontSize: 10.5 }}>{i.note}</span>
-        </span>
-        <span className="mono" style={{ fontSize: 12, textAlign: "right" }}>{i.value}</span>
+        <strong>{i.name}</strong>
+        <span className={`mono val ${i.light}`}>{i.value}</span>
+        <span className="note">{i.note}</span>
       </div>
     ))}
     {(status?.alerts ?? []).map((a) => (

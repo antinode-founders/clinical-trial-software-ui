@@ -24,7 +24,14 @@ export interface Sub {
   next: string;
   /** Which amplitude the stimulation pane lets the operator change in this step. */
   allows: { current: boolean; ultrasound: boolean };
+  /** The recording channel the step is about: its Next waits until that channel's latest sweep does not clip. */
+  channel?: string;
+  /** Whether the operator may skip the step (it is recorded as skipped). */
+  skippable?: boolean;
 }
+
+/** The recording channels the set-up steps are about, by the backend's channel ids. */
+export const SNAP_CHANNEL = "snap_digit_v", CMAP_CHANNEL = "cmap_adm";
 
 export const TOPS: Top[] = [
   { id: "hardware", name: "Hardware checks", hint: "before the participant is connected", skippable: true },
@@ -39,8 +46,8 @@ const CURRENT = { current: true, ultrasound: false };
 export const SUBS: Sub[] = [
   { id: "code", title: "Write down the session code", text: "Copy it onto the participant’s trial paperwork, then tap Next.", next: "Written down · Next", allows: NONE },
   { id: "arm", title: "Which arm?", text: "Choose the arm used for this session.", next: "Next", allows: NONE },
-  { id: "snap", title: "Apply the SNAP electrodes", text: "Two ring electrodes on the little finger; ground tab on the wrist. Start trials and check the baseline noise.", next: "Next", allows: NONE },
-  { id: "cmap", title: "Apply the CMAP electrodes", text: "Over abductor digiti minimi on the outer palm; same ground tab. Check the baseline noise.", next: "Next", allows: NONE },
+  { id: "snap", title: "Apply the SNAP electrodes", text: "Two ring electrodes on the little finger; ground tab on the wrist. Start trials and check the baseline noise.", next: "Next", allows: NONE, channel: SNAP_CHANNEL, skippable: true },
+  { id: "cmap", title: "Apply the CMAP electrodes", text: "Over abductor digiti minimi on the outer palm; same ground tab. Check the baseline noise.", next: "Next", allows: NONE, channel: CMAP_CHANNEL, skippable: true },
   { id: "locate", title: "Locate the ulnar nerve", text: "Hold the bar electrode at the wrist over the nerve. Raise the current until a response shows, move to the largest one and mark it.", next: "Location marked · Next", allows: CURRENT },
   { id: "stim", title: "Apply the stimulating electrodes", text: "Place them as drawn, over the mark. The stimulator reports the load it sees while it delivers current.", next: "Next", allows: CURRENT },
   { id: "snapProc", title: "SNAP processing settings", text: "Raise the current to a comfortable level to record the SNAP activation curve. Tap the SNAP plot to adjust its window.", next: "Next", allows: CURRENT },
@@ -120,7 +127,8 @@ export const CONSENT_ITEMS = itemsOf("consent");
 /** Whether a set-up sub-step's Next is open. Where the design leaves a limit TBD, the operator judges. */
 export function setupReady(id: SubId, arm: Arm | undefined, since: TrialRecord[], clipping = false): boolean {
   if (id === "arm") return arm === Arm.LEFT || arm === Arm.RIGHT;
-  // The SNAP and CMAP electrodes are on only once the clipping indicator is off (user, 2026-12-15).
+  // The SNAP and CMAP electrodes are on only once their own channel no longer clips (user, 2026-12-15):
+  // `clipping` is that channel's latest sweep, so Next opens with the first sweep that does not clip.
   if (id === "snap" || id === "cmap") return !clipping;
   if (id === "coupling") {
     const usTrials = since.filter((t) => (t.ultrasoundAmplitudePermille ?? 0) > 0);
