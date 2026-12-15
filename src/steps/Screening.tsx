@@ -33,7 +33,7 @@ export function Screening() {
   let k = 0;
   return (
     <div className="stepbody" style={{ gap: 12 }}>
-      <div className="scroll" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12, alignContent: "start" }}>
+      <div style={{ flex: "1 1 0", minHeight: 0, display: "grid", gridTemplateColumns: `repeat(${SCREENING.length}, minmax(0, 1fr))`, gap: 12, alignContent: "start" }}>
         {SCREENING.map((g) => (
           <section key={g.group} className="panel" style={{ display: "flex", flexDirection: "column", gap: 2, padding: "12px 14px" }}>
             <h2 className="eyebrow" style={{ paddingBottom: 6 }}>{g.group}</h2>

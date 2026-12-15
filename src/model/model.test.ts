@@ -104,4 +104,12 @@ describe("workflow", () => {
     expect(allows({ ...START, step: 2, sub: 4 })).toEqual({ current: true, ultrasound: false });
     expect(allows({ ...START, step: 2, sub: 9 })).toEqual({ current: false, ultrasound: true });
   });
+
+  it("screens healthy volunteers: one exclusion item, no inclusion criteria, then consent", async () => {
+    const { CONSENT_ITEMS, SCREENED_ITEMS, SCREENING } = await import("../workflow/model.js");
+    expect(SCREENING.map((g) => g.group)).toEqual(["Exclusion criteria · none apply", "Consent"]);
+    expect(SCREENING[0].items).toEqual(["No pre-existing medical conditions · healthy volunteers only"]);
+    expect(SCREENED_ITEMS).toEqual([0]);
+    expect(CONSENT_ITEMS).toEqual([1, 2]);
+  });
 });

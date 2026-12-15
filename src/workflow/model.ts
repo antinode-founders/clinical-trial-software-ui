@@ -98,12 +98,18 @@ export function allows(p: Progress): { current: boolean; ultrasound: boolean } {
   return currentSub(p)?.allows ?? NONE;
 }
 
-/** Screening items (DES-0033). The criteria's wording comes from the protocol, which is not yet written. */
-export const SCREENING: { group: string; items: string[] }[] = [
-  { group: "Inclusion criteria", items: ["[Inclusion criterion 1 · from the protocol]", "[Inclusion criterion 2]", "[Inclusion criterion 3]"] },
-  { group: "Exclusion criteria · none apply", items: ["[Exclusion criterion 1 · from the protocol]", "[Exclusion criterion 2]", "[Exclusion criterion 3]"] },
-  { group: "Consent", items: ["Information sheet given and questions answered", "Consent form signed and dated (paper)"] },
+/**
+ * Screening items (DES-0033). The initial trial is of healthy volunteers (user, 2026-12-15): anyone with a
+ * pre-existing medical condition is excluded. No inclusion criteria yet; a group goes back here if the
+ * protocol gives some. Each group counts towards "screened" or "consent recorded".
+ */
+export const SCREENING: { group: string; records: "screened" | "consent"; items: string[] }[] = [
+  { group: "Exclusion criteria · none apply", records: "screened", items: ["No pre-existing medical conditions · healthy volunteers only"] },
+  { group: "Consent", records: "consent", items: ["Information sheet given and questions answered", "Consent form signed and dated (paper)"] },
 ];
+// What each item records, in screen order (an item's tick is at its index here).
+const RECORDS = SCREENING.flatMap((g) => g.items.map(() => g.records));
+const itemsOf = (records: "screened" | "consent") => RECORDS.flatMap((r, i) => (r === records ? [i] : []));
 /** Indices of the screening items that make up "screened" and "consent recorded". */
-export const SCREENED_ITEMS = [0, 1, 2, 3, 4, 5];
-export const CONSENT_ITEMS = [6, 7];
+export const SCREENED_ITEMS = itemsOf("screened");
+export const CONSENT_ITEMS = itemsOf("consent");

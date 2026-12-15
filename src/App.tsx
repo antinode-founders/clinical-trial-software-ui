@@ -38,8 +38,8 @@ function Shell() {
           {w.selection ? <SettingsPane selection={w.selection} /> : <WorkflowPane />}
         </aside>
         <DataPane />
-        {/* Nothing stimulates during the hardware checks, so their screen has no stimulation bars. */}
-        {w.progress.step !== 0 && <StimPane />}
+        {/* Nothing stimulates during the hardware checks or screening, so their screens have no stimulation bars. */}
+        {w.progress.step >= 2 && <StimPane />}
       </div>
       <StatusFooter />
     </div>
