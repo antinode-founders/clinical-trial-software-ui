@@ -152,26 +152,23 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
       <div style={{ flex: "1 1 0", minHeight: 0, padding: "4px 2px 0" }}>
         <div className="controls">
           {tier === "stim" && sub.stim === "us" && (() => {
-            // Enabled, the generator plays the burst (or, sham, the trial runs as if it did); disabled, no RF and
-            // the burst keeps its slot, so the stimulus and recording keep their timing. The amplitude is the
-            // ultrasound bar's, and starts from 0 either way. An uncalibrated transducer can only be sham.
-            const usOn = us.output !== UltrasoundOutput.OFF;
-            const enable = (on: boolean) => {
-              const to = (output: UltrasoundOutput) => act((d) => { d.stimulation!.ultrasound!.output = output; d.stimulation!.ultrasound!.amplitudePermille = 0; });
-              if (!on) return to(UltrasoundOutput.OFF);
-              const active = to(UltrasoundOutput.ON);
-              return active.blocked ? to(UltrasoundOutput.SHAM) : active;
-            };
+            // Enabled, the generator plays the burst; disabled, no RF and the burst keeps its slot, so the stimulus
+            // and recording keep their timing. A sham trial is one with the ultrasound disabled (user, 2026-12-16).
+            // The amplitude is the ultrasound bar's, and starts from 0 either way. The backend refuses enabling
+            // with an uncalibrated transducer, and says why.
+            const usOn = us.output === UltrasoundOutput.ON;
+            const enable = (on: boolean) => act((d) => {
+              d.stimulation!.ultrasound!.output = on ? UltrasoundOutput.ON : UltrasoundOutput.OFF;
+              d.stimulation!.ultrasound!.amplitudePermille = 0;
+            });
             return <>
               <Toggle className="span2" on={usOn} pick={enable}>
                 <span style={{ fontSize: 14, fontWeight: 600 }}>Enable ultrasound</span>
               </Toggle>
               <p className="span2 muted" style={{ margin: 0, fontSize: 12, alignSelf: "center" }}>
-                {usOn ? "The burst plays each trial, from 0 % drive. Set the drive on the ultrasound bar." : "No ultrasound. The stimulus and recording keep their timing."}
+                {usOn ? "The burst plays each trial, from 0 % drive. Set the drive on the ultrasound bar." : "No ultrasound, as for a sham trial. The stimulus and recording keep their timing."}
               </p>
               <fieldset className="contents" disabled={!usOn}>
-                <Segmented className="span2" label="Delivery" value={usOn ? us.output : UltrasoundOutput.ON} pick={(v) => act((d) => { d.stimulation!.ultrasound!.output = v; })}
-                  options={[{ value: UltrasoundOutput.ON, label: "Active" }, { value: UltrasoundOutput.SHAM, label: "Sham", sub: "blinded control" }]} />
                 {/* The carrier is the fitted transducer's, chosen at set-up; it is shown, not chosen, here. */}
                 <Segmented className="span2" label="Frequency" value={us.frequencyHz} onChange={() => undefined}
                   options={[{ value: us.frequencyHz, label: fmt.mhz(us.frequencyHz), sub: `MHz${fitted ? ` · ${fitted.model}` : ""}` }]} />

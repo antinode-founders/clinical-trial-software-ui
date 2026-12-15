@@ -66,7 +66,7 @@ function useStepStimulation() {
     const el = program.stimulation?.electrical?.amplitudeUa ?? 0;
     const elOn = program.stimulation?.electrical?.output === ElectricalOutput.ON;
     const us = program.stimulation?.ultrasound?.amplitudePermille ?? 0;
-    const usOn = program.stimulation?.ultrasound?.output !== UltrasoundOutput.OFF;
+    const usOn = program.stimulation?.ultrasound?.output === UltrasoundOutput.ON;
     const switchEl = p.step < 3 && can.current !== elOn;
     const switchUs = p.step < 3 && can.ultrasound !== usOn;
     if (!switchEl && !switchUs && (can.current || el === 0) && (can.ultrasound || us === 0)) return;
