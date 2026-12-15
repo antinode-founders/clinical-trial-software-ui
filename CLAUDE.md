@@ -32,8 +32,9 @@ dark, with no page scroll and no console errors (Playwright works).
 - **The backend decides.** Limits, exposure, allowed values and steps, the
   trend catalogue: all from the API. Only the waveform preview is drawn here.
 - **Touch first** (REQ-0040): targets of at least 48 px, steppers and
-  buttons rather than typing, everything on one screen; a section may
-  scroll, the page may not.
+  buttons rather than typing, everything on one screen. Nothing scrolls,
+  the page or a section, except lists such as log messages: controls must
+  always be in view (user, 2026-12-15).
 - **Brand through roles.** `src/brand/` is copied verbatim from
   `antinode-style-assets` (see `src/brand/SOURCE`); colours only through its
   CSS roles; alarm, caution and confirm only for device status.
@@ -45,13 +46,14 @@ pane · status footer, all on one screen (no routes).
 
 | Done | Not done |
 |---|---|
-| Workflow: hardware checks (by instrument; any instrument or all run again at any time; a check asking for the operator, e.g. the push button, is shown and scrolled to) → screening and consent → 10 set-up steps → experiment placeholders; going back asks first | Experiment workflows (placeholders only, not designed) |
+| Workflow: hardware checks (one card per instrument in a grid that fits without scrolling; no stimulation pane on that step; any instrument or all run again at any time; a check asking for the operator, e.g. the push button, says so in its card) → screening and consent → 10 set-up steps → experiment placeholders; going back asks first | Experiment workflows (placeholders only, not designed) |
 | Steps are kept in the UI (localStorage, per session); each step allows only the energy it needs, the rest is set to 0 on entry | A backend workflow service: the step position is lost with the browser's storage |
 | Settings pane opens from a plot, a stimulation bar or a footer section; program tiers, waveform preview, display scale | Audio recording: only the consent is recorded |
 | Stimulation pane, slim (104 px, option A of the stimulation-pane designs): ultrasound and current bars, ▲▼, session max; a refusal shows beside it until tapped away; START/STOP, energy and data-integrity footer | Limits for baseline noise, electrode impedance, reflected power: TBD, so the operator judges (coupling uses the rig's own alert) |
 | Session code instead of participant/study codes; `UpdateSession` for arm, screening, consent | Session file view after a restart; desktop shell and bundling (DES-0033: TBD) |
 | Submodules: `backend/` on its working branch, `design-file/` on `main` | The old trend data menu was dropped with the Live screen |
 | Header: safety chain is the controller link | Emergency stop and participant stop switch: none for now (user, 2026-12-15); no checks, no header tags |
+| No scrolling at 1440 × 900 on any workflow step (checked against the simulator, light and dark) | The settings pane still scrolls: channel 191 px, current 177 px, ultrasound 76 px too tall |
 
 The design file's latest changes are on its `claude/confident-shannon-7nn9ta`
 branch until merged into `main`; the submodule stays on `main`.

@@ -284,7 +284,7 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
         </div>
       </div>
 
-      <div style={{ height: 44 }} className={`msgslot${why ? " why" : check.error || check.violations.length ? " bad" : message ? " warn" : ""}`} role="status">
+      <div style={{ height: 48 }} className={`msgslot${why ? " why" : check.error || check.violations.length ? " bad" : message ? " warn" : ""}`} role="status">
         {why ? <><strong>Not available:</strong> {why}</>
           : check.error ? <><strong>Not valid:</strong> {check.error}</>
           : check.violations.length > 0 ? <>

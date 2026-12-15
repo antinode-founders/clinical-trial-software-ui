@@ -62,9 +62,12 @@ export function WorkflowPane() {
         })}
       </ol>
     </div>
-    <p className="muted" style={{ fontSize: 12, margin: 0, padding: "8px 12px 12px", flex: "none" }}>
-      Tap a finished step to go back to it. Tap a plot, a stimulation bar or a status section for its settings.
-    </p>
+    {/* Left out while the set-up steps are listed: the pane has no room for both, and nothing scrolls. */}
+    {!(p.step === 2 || isPast(p, 2)) && (
+      <p className="muted" style={{ fontSize: 12, margin: 0, padding: "8px 12px 12px", flex: "none" }}>
+        Tap a finished step to go back to it. Tap a plot, a stimulation bar or a status section for its settings.
+      </p>
+    )}
     </>
   );
 }

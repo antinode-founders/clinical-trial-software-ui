@@ -38,17 +38,11 @@ export function groupLook(checks: Check[]): Look {
 export function HardwareChecks() {
   const { session, control, refreshSession } = useRig();
   const [checks, setChecks] = useState<Check[]>([]);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
   // The run going, if any. A new run replaces it: the backend ends the old one.
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
-  // A check asking for the operator now (e.g. press the push button) is scrolled into view once, when it starts.
-  const asking = checks.find((c) => c.state === CheckState.RUNNING && c.result)?.checkId;
-  useEffect(() => {
-    if (asking) document.querySelector(`[data-check="${CSS.escape(asking)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [asking]);
   if (!session) return <OpenSession />;
   const sid = session.sessionId;
 
@@ -77,6 +71,8 @@ export function HardwareChecks() {
     void api.checks.confirmCheck({ sessionId: sid, checkId, asExpected }).catch((e) => setMessage(ConnectError.from(e).rawMessage));
 
   const groups = [...new Set(checks.map((c) => c.group))];
+  const cols = groups.length > 8 ? 3 : 2;
+  const rows = Math.max(1, Math.ceil(groups.length / cols));
   const nPassed = checks.filter(passed).length;
   const ready = session.state !== SessionState.CHECKING;
   return (
@@ -93,55 +89,59 @@ export function HardwareChecks() {
           {running ? "Start all again" : checks.length ? "Run all again" : "Run all checks"}
         </button>
       </div>
-      <div className="scroll" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {groups.map((g) => {
-          const mine = checks.filter((c) => c.group === g);
-          const look = groupLook(mine);
-          const expanded = open[g] ?? (look === "bad" || look === "act" || look === "warn" || look === "run");
-          return (
-            <section key={g} className="panel" style={{ padding: 0 }}>
-              <div className="row" style={{ gap: 0, paddingRight: 8 }}>
-                <button type="button" className="grouprow" aria-expanded={expanded} onClick={() => setOpen({ ...open, [g]: !expanded })}>
+      {/* Every instrument on one screen, no scrolling (REQ-0040): a fixed grid whose rows share the height. */}
+      {checks.length > 0 && (
+        <div className="checkgrid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
+          {groups.map((g) => {
+            const mine = checks.filter((c) => c.group === g);
+            const look = groupLook(mine);
+            const waiting = mine.some((c) => c.state === CheckState.AWAITING_OPERATOR);
+            return (
+              <section key={g} className="panel checkcard">
+                <div className="row" style={{ gap: 10 }}>
                   <span className={`lt big ${look}`} aria-label={look || "not run"}>{GLYPH[look]}</span>
-                  <span style={{ flex: "1 1 0", fontWeight: 600, fontSize: 14.5 }}>{g}</span>
-                  <span className="mono muted" style={{ fontSize: 12 }}>{mine.filter(passed).length} / {mine.length}</span>
-                  <span className="chev" aria-hidden="true">{expanded ? "▾" : "▸"}</span>
-                </button>
-                {/* Repeats only this group's checks; the others keep their results. */}
-                <button type="button" className="btn" style={{ minWidth: 112, flex: "none" }} disabled={!control.held}
-                  aria-label={`Run the ${g} checks again`} onClick={() => void run([g])}>Run again</button>
-              </div>
-              {expanded && mine.map((c) => {
-                const [l, text] = LOOK[c.state];
-                // While a check runs, its result says what to do now, if anything (e.g. press the push button).
-                const prompt = c.state === CheckState.RUNNING && c.result;
-                return (
-                  <div key={c.checkId} className="row checkrow" data-check={c.checkId}>
-                    <span className={`lt ${l}`} aria-label={text}>{GLYPH[l]}</span>
-                    <div style={{ flex: "1 1 0", minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{c.name}</div>
-                      <div className="mono muted" style={{ fontSize: 11 }}>{c.method}{c.requirement && ` · ${c.requirement}`}</div>
-                    </div>
-                    <span className="mono" role={prompt ? "status" : undefined}
-                      style={prompt ? { fontSize: 14, fontWeight: 700, color: "var(--accent)", maxWidth: 300, textAlign: "right" } : { fontSize: 12, maxWidth: 300, textAlign: "right" }}>{c.result}</span>
-                    {c.state === CheckState.AWAITING_OPERATOR
-                      ? <>
-                          <button type="button" className="btn" onClick={() => confirm(c.checkId, false)}>Not as expected</button>
-                          <button type="button" className="btn primary" style={{ minWidth: 96 }} onClick={() => confirm(c.checkId, true)}>Done</button>
+                  <h2 title={g}>{g}</h2>
+                  {/* Repeats only this group's checks; the others keep their results. */}
+                  {!waiting && (
+                    <button type="button" className="btn" style={{ minWidth: 112, flex: "none" }} disabled={!control.held}
+                      aria-label={`Run the ${g} checks again`} onClick={() => void run([g])}>Run again</button>
+                  )}
+                </div>
+                {mine.map((c) => {
+                  const [l, text] = LOOK[c.state];
+                  // While a check runs, its result says what to do now, if anything (e.g. press the push button).
+                  const prompt = c.state === CheckState.RUNNING && c.result;
+                  return (
+                    <div key={c.checkId} className="checkline" data-check={c.checkId}>
+                      {mine.length > 1 && <span className={`lt ${l}`} aria-label={text}>{GLYPH[l]}</span>}
+                      <div style={{ flex: "1 1 0", minWidth: 0 }}>
+                        <div className="ellipsis" style={{ fontSize: 12.5 }} title={`${c.name} · ${c.method}`}>
+                          <strong>{c.name}</strong> <span className="muted">· {c.method}{c.requirement && ` · ${c.requirement}`}</span>
+                        </div>
+                        <div className={prompt ? "mono" : "mono clamp2"} role={prompt ? "status" : undefined} title={c.result}
+                          style={prompt ? { fontSize: 14, fontWeight: 700, color: "var(--accent)" } : { fontSize: 12 }}>
+                          {c.result || text}
+                        </div>
+                      </div>
+                      {c.state === CheckState.AWAITING_OPERATOR && (
+                        <>
+                          <button type="button" className="btn" style={{ flex: "none" }} onClick={() => confirm(c.checkId, false)}>Not as expected</button>
+                          <button type="button" className="btn primary" style={{ minWidth: 96, flex: "none" }} onClick={() => confirm(c.checkId, true)}>Done</button>
                         </>
-                      : <span className={`tag fixed ${l === "ok" ? "ok" : l === "bad" ? "bad" : l === "warn" ? "warn" : l ? "acc" : ""}`} style={{ minWidth: 96 }}>{text}</span>}
-                  </div>
-                );
-              })}
-            </section>
-          );
-        })}
-        {!checks.length && (
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            {ready ? "This session's checks have passed. Run them again if anything was reconnected." : "The backend runs the automatic checks in turn, then the manual ones wait for you to tap Done, in any order. Any instrument can be run again."}
-          </p>
-        )}
-      </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {!checks.length && (
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+          {ready ? "This session's checks have passed. Run them again if anything was reconnected." : "The backend runs the automatic checks in turn, then the manual ones wait for you to tap Done, in any order. Any instrument can be run again."}
+        </p>
+      )}
     </div>
   );
 }
