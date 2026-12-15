@@ -31,7 +31,7 @@ export function Stepper(props: {
   const { label, value, unit, onDec, onInc, canDec = true, canInc = true, slider, className } = props;
   const dec = useActButton(onDec, canDec), inc = useActButton(onInc, canInc);
   return (
-    <div className={className} style={{ minWidth: 0 }}>
+    <div className={`stepctl${className ? ` ${className}` : ""}`} style={{ minWidth: 0 }}>
       <div className="clabel"><span>{label}</span></div>
       <div className="stepper">
         <button type="button" aria-label={`Decrease ${label}`} {...dec}>−</button>
@@ -67,7 +67,7 @@ export function Segmented<T>(props: {
   const { label, options, value, onChange, pick, columns = options.length, className } = props;
   const why = useContext(WhyContext);
   return (
-    <div className={className} style={{ minWidth: 0 }}>
+    <div className={`${className ?? ""}${columns > 3 ? " full" : ""}`} style={{ minWidth: 0 }}>
       <div className="clabel"><span>{label}</span></div>
       <div className="seg" role="radiogroup" aria-label={label}
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>

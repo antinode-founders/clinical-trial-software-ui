@@ -34,7 +34,8 @@ function Shell() {
     <div className="screen">
       <Header />
       <div className="body">
-        <aside className="leftpane panel">
+        {/* Wider while a program's settings are open, so every control is in view without scrolling. */}
+        <aside className={`leftpane panel${w.selection?.kind === "channel" || w.selection?.kind === "stim" ? " wide" : ""}`}>
           {w.selection ? <SettingsPane selection={w.selection} /> : <WorkflowPane />}
         </aside>
         <DataPane />

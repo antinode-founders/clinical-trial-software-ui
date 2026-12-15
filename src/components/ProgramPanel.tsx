@@ -131,7 +131,7 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
 
   return (
     <WhyContext.Provider value={setWhy}>
-    <section aria-labelledby="h-prog" className="program" style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+    <section aria-labelledby="h-prog" className="program" style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", gap: 8, position: "relative" }}>
       <div className="slots" aria-label="Program state">
         <h2 id="h-prog">Program</h2>
         <span className="slot mono" style={{ width: "10ch", color: pending.length ? "var(--accent)" : "var(--muted)" }}>
@@ -140,6 +140,7 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
         <span className="slot tierdots" title="Tiers changed but not applied">
           {TIERS.map((x) => <span key={x.id} className={pending.includes(TIER_FIELD[x.id]) ? "on" : ""}>{x.n}</span>)}
         </span>
+        {!control.held && <span className="tag warn" title="Take control in the header">not in control · changes not sent</span>}
       </div>
 
       {tier === "stim" && <WaveformPreview wave={wave} />}
@@ -148,7 +149,7 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
       <Tabs label={TIERS.find((t) => t.id === tier)!.name} variant="subtabs"
         tabs={TIERS.find((t) => t.id === tier)!.subs} value={sub[tier]} onChange={(s) => setSub({ ...sub, [tier]: s })} />
 
-      <div style={{ flex: "1 1 0", minHeight: 0, overflowY: "auto", padding: "4px 2px 0" }}>
+      <div style={{ flex: "1 1 0", minHeight: 0, padding: "4px 2px 0" }}>
         <div className="controls">
           {tier === "stim" && sub.stim === "us" && <>
             <Segmented label="Output" value={us.output} pick={(v) => act((d) => { d.stimulation!.ultrasound!.output = v; })}
@@ -287,21 +288,28 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
         </div>
       </div>
 
-      <div style={{ height: 48 }} className={`msgslot${why ? " why" : check.error || check.violations.length ? " bad" : message ? " warn" : ""}`} role="status">
-        {why ? <><strong>Not available:</strong> {why}</>
-          : check.error ? <><strong>Not valid:</strong> {check.error}</>
-          : check.violations.length > 0 ? <>
-              <strong>Would be refused — not sent.</strong>
-              {check.violations.map((v) => (
-                <div key={v.limitId} className="mono" style={{ fontSize: 12 }}>
-                  {v.description} {fmt.num(v.value, v.value < 10 ? 2 : 0)} / {fmt.num(v.limit, v.limit < 10 ? 2 : 0)} {v.unit}{v.requirement && ` · ${v.requirement}`}
-                </div>
-              ))}
-            </>
-          : message || (!control.held
-              ? <><strong>Not in control:</strong> changes are not sent. Take control in the header.</>
-              : <span className="muted">Changes apply as you make them. A setting that would be refused is greyed out; tap it to see why.</span>)}
-      </div>
+      {/* No message box (user, 2026-12-15): a reason shows only when there is one, over the foot of the pane,
+          until tapped away. A change that would be refused is not sent; Undo puts the control back. */}
+      {(why || check.error || check.violations.length > 0 || message) && (
+        <div className={`toast ${why ? "why" : check.error || check.violations.length ? "bad" : "warn"}`} role="status">
+          <div style={{ flex: "1 1 0", minWidth: 0 }}>
+            {why ? <><strong>Not available:</strong> {why}</>
+              : check.error ? <><strong>Not valid, not sent:</strong> {check.error}</>
+              : check.violations.length > 0 ? <>
+                  <strong>Would be refused, not sent.</strong>
+                  {check.violations.map((v) => (
+                    <div key={v.limitId} className="mono" style={{ fontSize: 12 }}>
+                      {v.description} {fmt.num(v.value, v.value < 10 ? 2 : 0)} / {fmt.num(v.limit, v.limit < 10 ? 2 : 0)} {v.unit}{v.requirement && ` · ${v.requirement}`}
+                    </div>
+                  ))}
+                </>
+              : message}
+          </div>
+          {why || message
+            ? <button type="button" className="btn" onClick={() => { setWhy(""); setMessage(""); }}>OK</button>
+            : <button type="button" className="btn" onClick={() => applied && setDraft(copy(applied))}>Undo</button>}
+        </div>
+      )}
     </section>
     </WhyContext.Provider>
   );

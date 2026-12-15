@@ -46,7 +46,7 @@ export function DataPane() {
     const clip = integrity(rig, live).find((i) => i.id === "clipping");
     const clipping = clip?.light === "warn";
     ready = setupReady(s.id, session?.metadata?.arm, since, clipping);
-    if (s.id === "snap" && clipping) {
+    if ((s.id === "snap" || s.id === "cmap") && clipping) {
       why = `The clipping indicator is on (${clip!.value}). Check the electrodes and the amplifier gain; Next unlocks once no clipping is seen.`;
     }
   } else {

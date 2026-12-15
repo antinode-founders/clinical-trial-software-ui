@@ -54,7 +54,8 @@ pane · status footer, all on one screen (no routes).
 | Session code instead of participant/study codes; `UpdateSession` for arm, screening, consent | Session file view after a restart; desktop shell and bundling (DES-0033: TBD) |
 | Submodules: `backend/` on its working branch, `design-file/` on `main` | The old trend data menu was dropped with the Live screen |
 | Header: safety chain is the controller link | Emergency stop and participant stop switch: none for now (user, 2026-12-15); no checks, no header tags |
-| No scrolling at 1440 × 900 on any workflow step (checked against the simulator, light and dark) | The settings pane still scrolls: channel 191 px, current 177 px, ultrasound 76 px too tall |
+| No scrolling at 1440 × 900 on any workflow step or settings view (checked against the simulator, light and dark): the left pane widens to 600 px while a program's settings are open, with four control columns | |
+| Settings apply as they are made (no Live, Apply or Revert); a plot's settings are its own channel's; a reason (refusal, error) shows over the pane's foot until tapped away, not in a message box | Nothing is locked while stimulating yet (user, 2026-12-15); the backend would decide |
 
 The design file's latest changes are on its `claude/confident-shannon-7nn9ta`
 branch until merged into `main`; the submodule stays on `main`.

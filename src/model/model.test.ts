@@ -105,11 +105,13 @@ describe("workflow", () => {
     expect(allows({ ...START, step: 2, sub: 9 })).toEqual({ current: false, ultrasound: true });
   });
 
-  it("lets the SNAP electrodes step go on only while nothing clips", async () => {
+  it("lets the SNAP and CMAP electrode steps go on only while nothing clips", async () => {
     const { setupReady } = await import("../workflow/model.js");
-    expect(setupReady("snap", undefined, [], false)).toBe(true);
-    expect(setupReady("snap", undefined, [], true)).toBe(false);
-    expect(setupReady("cmap", undefined, [], true)).toBe(true);  // only the SNAP step, for now
+    for (const id of ["snap", "cmap"] as const) {
+      expect(setupReady(id, undefined, [], false)).toBe(true);
+      expect(setupReady(id, undefined, [], true)).toBe(false);
+    }
+    expect(setupReady("locate", undefined, [], true)).toBe(true);  // only the electrode steps
   });
 
   it("screens healthy volunteers: one exclusion item, no inclusion criteria, then consent", async () => {

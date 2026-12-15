@@ -47,10 +47,12 @@ export function SettingsPane({ selection }: { selection: Selection }) {
   }
   return (
     <div className="pane-body" style={{ gap: 10 }}>
-      <button type="button" className="btn" style={{ justifyContent: "flex-start" }} onClick={() => w.select(null)}>← Back to workflow</button>
-      <div>
-        <p className="eyebrow">{kind}</p>
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>{title}</h2>
+      <div className="row" style={{ gap: 12, flex: "none" }}>
+        <button type="button" className="btn" style={{ flex: "none" }} aria-label="Back to workflow" onClick={() => w.select(null)}>← Workflow</button>
+        <div style={{ minWidth: 0 }}>
+          <p className="eyebrow">{kind}</p>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>{title}</h2>
+        </div>
       </div>
       <div style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", gap: 10, overflowY: selection.kind === "channel" || selection.kind === "stim" ? "visible" : "auto" }}>
         {body}
