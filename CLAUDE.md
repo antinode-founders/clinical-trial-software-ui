@@ -51,7 +51,7 @@ pane · status footer, all on one screen (no routes).
 | Stimulation pane, slim (104 px, option A of the stimulation-pane designs): ultrasound and current bars, ▲▼, session max; a refusal shows beside it until tapped away; START/STOP, energy and data-integrity footer | Limits for baseline noise, electrode impedance, reflected power: TBD, so the operator judges (coupling uses the rig's own alert) |
 | Session code instead of participant/study codes; `UpdateSession` for arm, screening, consent | Session file view after a restart; desktop shell and bundling (DES-0033: TBD) |
 | Submodules: `backend/` on its working branch, `design-file/` on `main` | The old trend data menu was dropped with the Live screen |
-| Header: safety chain from the participant switch and the controller link | Emergency stop: none for now (user, 2026-12-15); no check, no header tag |
+| Header: safety chain is the controller link | Emergency stop and participant stop switch: none for now (user, 2026-12-15); no checks, no header tags |
 
 The design file's latest changes are on its `claude/confident-shannon-7nn9ta`
 branch until merged into `main`; the submodule stays on `main`.

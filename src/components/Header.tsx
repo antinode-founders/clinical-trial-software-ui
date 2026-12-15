@@ -36,8 +36,8 @@ export function Header() {
   const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
   const chain = status?.safetyChain;
   const started = session?.createdAt ? timestampDate(session.createdAt).getTime() : undefined;
-  // No emergency stop for now (2026-12-15): the chain is the participant switch and the controller link.
-  const chainOk = chain && chain.participantSwitchHeld && chain.controllerLinkOk;
+  // No emergency stop or participant stop switch for now (2026-12-15): the chain is the controller link.
+  const chainOk = chain && chain.controllerLinkOk;
   return (
     <header className="topbar">
       <img src={dark ? darkLogo : lightLogo} alt="antinode" />
@@ -52,7 +52,6 @@ export function Header() {
       {chain && (chainOk
         ? <span className="tag ok">Safety chain ready</span>
         : <>
-            {!chain.participantSwitchHeld && <span className="tag bad">Participant switch released</span>}
             {!chain.controllerLinkOk && <span className="tag bad">Controller link lost</span>}
           </>)}
       {control.held
