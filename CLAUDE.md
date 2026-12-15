@@ -38,14 +38,14 @@ dark, with no page scroll and no console errors (Playwright works).
   `antinode-style-assets` (see `src/brand/SOURCE`); colours only through its
   CSS roles; alarm, caution and confirm only for device status.
 
-## State, 2026-12-10
+## State, 2026-12-15
 
 DES-0033 v3 layout: header · workflow/settings pane · data pane · stimulation
 pane · status footer, all on one screen (no routes).
 
 | Done | Not done |
 |---|---|
-| Workflow: hardware checks (by instrument) → screening and consent → 10 set-up steps → experiment placeholders; going back asks first | Experiment workflows (placeholders only, not designed) |
+| Workflow: hardware checks (by instrument; any instrument or all run again at any time; a check asking for the operator, e.g. the push button, is shown and scrolled to) → screening and consent → 10 set-up steps → experiment placeholders; going back asks first | Experiment workflows (placeholders only, not designed) |
 | Steps are kept in the UI (localStorage, per session); each step allows only the energy it needs, the rest is set to 0 on entry | A backend workflow service: the step position is lost with the browser's storage |
 | Settings pane opens from a plot, a stimulation bar or a footer section; program tiers, waveform preview, display scale | Audio recording: only the consent is recorded |
 | Stimulation pane, slim (104 px, option A of the stimulation-pane designs): ultrasound and current bars, ▲▼, session max; a refusal shows beside it until tapped away; START/STOP, energy and data-integrity footer | Limits for baseline noise, electrode impedance, reflected power: TBD, so the operator judges (coupling uses the rig's own alert) |
