@@ -3,6 +3,9 @@
 // The backend has no workflow service yet, so the sequence lives here; what
 // each step measures and allows still comes from the backend.
 
+import type { TrialRecord } from "../gen/antinode/trial/v1/data_pb.js";
+import { Arm } from "../gen/antinode/trial/v1/session_pb.js";
+
 export type TopId = "hardware" | "screening" | "setup" | "experiments";
 export type SubId =
   | "code" | "arm" | "snap" | "cmap" | "locate" | "stim" | "snapProc" | "cmapProc" | "jig" | "coupling";
@@ -113,3 +116,16 @@ const itemsOf = (records: "screened" | "consent") => RECORDS.flatMap((r, i) => (
 /** Indices of the screening items that make up "screened" and "consent recorded". */
 export const SCREENED_ITEMS = itemsOf("screened");
 export const CONSENT_ITEMS = itemsOf("consent");
+
+/** Whether a set-up sub-step's Next is open. Where the design leaves a limit TBD, the operator judges. */
+export function setupReady(id: SubId, arm: Arm | undefined, since: TrialRecord[], clipping = false): boolean {
+  if (id === "arm") return arm === Arm.LEFT || arm === Arm.RIGHT;
+  // The SNAP electrodes are on only once the clipping indicator is off (user, 2026-12-15).
+  if (id === "snap") return !clipping;
+  if (id === "coupling") {
+    const usTrials = since.filter((t) => (t.ultrasoundAmplitudePermille ?? 0) > 0);
+    const last = usTrials[usTrials.length - 1];
+    return !!last && !last.flaggedByAlertIds.includes("reflected_power");
+  }
+  return true;
+}

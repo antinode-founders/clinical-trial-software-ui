@@ -100,17 +100,6 @@ export function SetupStep({ id, since }: { id: SubId; since: TrialRecord[] }) {
   }
 }
 
-/** Whether a set-up sub-step's Next is open. Where the design leaves a limit TBD, the operator judges. */
-export function setupReady(id: SubId, arm: Arm | undefined, since: TrialRecord[]): boolean {
-  if (id === "arm") return arm === Arm.LEFT || arm === Arm.RIGHT;
-  if (id === "coupling") {
-    const usTrials = since.filter((t) => (t.ultrasoundAmplitudePermille ?? 0) > 0);
-    const last = usTrials[usTrials.length - 1];
-    return !!last && !last.flaggedByAlertIds.includes("reflected_power");
-  }
-  return true;
-}
-
 function TrialsHint({ text }: { text: string }) {
   const { status } = useRig();
   if (status?.stimulation === StimulationState.RUNNING) return null;

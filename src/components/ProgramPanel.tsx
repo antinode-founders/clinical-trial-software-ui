@@ -1,6 +1,8 @@
 // The program in four tiers. Every change is checked by the backend as it is
-// made; nothing reaches the rig until it is applied, and a program that would
-// break a limit is refused whole.
+// made and applied as soon as it is valid: while trials run it is played from
+// the next trial; while they are stopped, from the next start (the instruments
+// are set straight away). A program that would break a limit is refused whole
+// and not sent; a control whose change would be refused is greyed out.
 import { create, toBinary } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -46,9 +48,9 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
   const [sub, setSub] = useState<Record<Tier, string>>(() => ({
     stim: "us", meas: "amp", proc: "win", ranges: "ops", ...(initialSub ? { [first]: initialSub } : {}),
   }));
-  const [channel, setChannel] = useState(initialChannel);
+  // The channel of the plot tapped: its settings are always that channel's, so there is no channel to choose.
+  const channel = initialChannel;
   const [check, setCheck] = useState<{ violations: LimitViolation[]; exposure?: ExposureMetrics; error?: string }>({ violations: [] });
-  const [live, setLive] = useState(false);
   const [message, setMessage] = useState("");
   const [why, setWhy] = useState("");
   const checks = useProgramChecks(session?.sessionId ?? "", applied);
@@ -100,13 +102,14 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
     }
   };
 
+  // Every valid change is applied as it is made (user, 2026-12-15): there is no Apply, Revert or Live switch.
   const valid = !check.error && check.violations.length === 0;
   useEffect(() => {
-    if (!live || !valid || pending.length === 0 || !control.held) return;
+    if (!valid || pending.length === 0 || !control.held) return;
     const t = setTimeout(() => void apply(), 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, valid, pending.length, draft, control.held]);
+  }, [valid, pending.length, draft, control.held]);
 
   if (!draft || !caps) return <section style={{ flex: "1 1 0" }}>Loading program…</section>;
 
@@ -248,8 +251,8 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
             <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>From the start of the ultrasound burst to the start of the stimulus. Negative puts the stimulus first.</p>
           </>}
 
-          {tier === "meas" && <MeasurementControls draft={draft} act={act} channel={channel} setChannel={setChannel} view={sub.meas} />}
-          {tier === "proc" && <ProcessingControls draft={draft} act={act} channel={channel} setChannel={setChannel} view={sub.proc} />}
+          {tier === "meas" && <MeasurementControls draft={draft} act={act} channel={channel} view={sub.meas} />}
+          {tier === "proc" && <ProcessingControls draft={draft} act={act} channel={channel} view={sub.proc} />}
 
           {tier === "ranges" && sub.ranges === "ops" && <>
             <Stepper className="span2" label="Max ultrasound amplitude" value={fmt.percent(ranges.maxUltrasoundAmplitudePermille)} unit="% drive"
@@ -295,14 +298,9 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
                 </div>
               ))}
             </>
-          : message || <span className="muted">A setting that would be refused is greyed out; tap it to see why.</span>}
-      </div>
-      <div className="row" style={{ borderTop: "1px solid var(--rule)", paddingTop: 10 }}>
-        <Toggle on={live} onChange={setLive}>Live<br /><span className="muted" style={{ fontSize: 11 }}>apply as I adjust</span></Toggle>
-        <div className="spacer" />
-        <button type="button" className="btn" disabled={!pending.length} onClick={() => applied && setDraft(copy(applied))}>Revert</button>
-        <button type="button" className="btn primary" style={{ minWidth: 128 }} disabled={!pending.length || !valid || !control.held || !session}
-          onClick={() => void apply()}>{control.held ? "Apply" : "Not in control"}</button>
+          : message || (!control.held
+              ? <><strong>Not in control:</strong> changes are not sent. Take control in the header.</>
+              : <span className="muted">Changes apply as you make them. A setting that would be refused is greyed out; tap it to see why.</span>)}
       </div>
     </section>
     </WhyContext.Provider>
@@ -386,25 +384,15 @@ interface TierProps {
   draft: Program;
   act: (edit: (d: Program) => void) => Act;
   channel: number;
-  setChannel: (i: number) => void;
   view: string;
 }
 
-function ChannelPicker({ draft, channel, setChannel }: Pick<TierProps, "draft" | "channel" | "setChannel">) {
-  return <Segmented className="span2" label="Channel" value={channel} onChange={setChannel}
-    options={(draft.measurement?.channels ?? []).map((c, i) => {
-      const [a, b, s] = c.label.split(" · ");
-      return { value: i, label: `${a} · ${b ?? ""}`, sub: s };
-    })} />;
-}
-
-function MeasurementControls({ draft, act, channel, setChannel, view }: TierProps) {
+function MeasurementControls({ draft, act, channel, view }: TierProps) {
   const { capabilities: caps } = useRig();
   if (!caps) return null;
   const ch = draft.measurement!.channels[channel];
   const dig = draft.measurement!.digitiser!;
   if (view === "amp") return <>
-    <ChannelPicker draft={draft} channel={channel} setChannel={setChannel} />
     <FilterResponse shape={caps.amplifierFilterShape} highPassMillihertz={ch.highPassMillihertz} lowPassHz={ch.lowPassHz}
       sampleRateHz={dig.sampleRateHz} />
     <Stepper label="Gain" value={`×${ch.gain.toLocaleString("en-AU")}`}
@@ -435,11 +423,10 @@ function MeasurementControls({ draft, act, channel, setChannel, view }: TierProp
   </>;
 }
 
-function ProcessingControls({ draft, act, channel, setChannel, view }: TierProps) {
+function ProcessingControls({ draft, act, channel, view }: TierProps) {
   const proc = draft.processing!;
   const ch = proc.channels[channel];
   if (view === "win") return <>
-    <ChannelPicker draft={draft} channel={channel} setChannel={setChannel} />
     <Stepper label="Window start" value={fmt.ms(ch.windowStartUs)} unit="ms" canDec={ch.windowStartUs > 0}
       onDec={act((d) => { d.processing!.channels[channel].windowStartUs = Math.max(0, ch.windowStartUs - 100); })}
       onInc={act((d) => { d.processing!.channels[channel].windowStartUs = Math.min(ch.windowEndUs - 100, ch.windowStartUs + 100); })} />
@@ -451,7 +438,6 @@ function ProcessingControls({ draft, act, channel, setChannel, view }: TierProps
     <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>The shaded band on each response plot is its measurement window.</p>
   </>;
   if (view === "meas") return <>
-    <ChannelPicker draft={draft} channel={channel} setChannel={setChannel} />
     <Segmented className="span2" label="Amplitude" columns={2} value={ch.amplitudeMethod}
       pick={(v) => act((d) => { d.processing!.channels[channel].amplitudeMethod = v; })}
       options={[{ value: AmplitudeMethod.PEAK_TO_PEAK, label: "Peak-to-peak" }, { value: AmplitudeMethod.BASELINE_TO_PEAK, label: "Baseline-to-peak" },

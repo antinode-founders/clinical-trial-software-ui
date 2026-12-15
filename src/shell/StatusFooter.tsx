@@ -23,8 +23,10 @@ export function integrity(rig: Rig, live: Live): IntegrityItem[] {
   const open = (id: string) => alerts.find((a) => a.alertId === id && !a.acknowledged);
   const last = live.trials[live.trials.length - 1];
   const latest = Object.values(live.sweeps).map((s) => s[s.length - 1]).filter(Boolean);
-  const clipped = latest.filter((s) => s.clipped).map((s) => s.channelId);
-  const rejected = last?.measures.filter((m) => m.rejected).map((m) => m.channelId) ?? [];
+  // Channels by their label's first two parts (e.g. "Ch1 · SNAP"), not their ids.
+  const name = (id: string) => rig.program?.measurement?.channels.find((c) => c.channelId === id)?.label.split(" · ").slice(0, 2).join(" · ") || id;
+  const clipped = latest.filter((s) => s.clipped).map((s) => name(s.channelId));
+  const rejected = last?.measures.filter((m) => m.rejected).map((m) => name(m.channelId)) ?? [];
   const reflected = open("reflected_power");
   const compliance = open("stimulator_compliance");
   return [

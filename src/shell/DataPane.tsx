@@ -6,15 +6,18 @@ import { useLive } from "../api/live.js";
 import { useRig } from "../api/rig.js";
 import { SessionState } from "../gen/antinode/trial/v1/session_pb.js";
 import { SessionFile } from "./SessionFile.js";
+import { integrity } from "./StatusFooter.js";
 import { HardwareChecks } from "../steps/HardwareChecks.js";
 import { Screening, screeningDone } from "../steps/Screening.js";
-import { Experiments, SetupStep, setupReady } from "../steps/Setup.js";
+import { Experiments, SetupStep } from "../steps/Setup.js";
 import { useWorkflow } from "../workflow/context.js";
-import { SUBS, TOPS } from "../workflow/model.js";
+import { setupReady, SUBS, TOPS } from "../workflow/model.js";
 
 export function DataPane() {
-  const { session, ended, status } = useRig();
-  const { trials } = useLive();
+  const rig = useRig();
+  const { session, ended, status } = rig;
+  const live = useLive();
+  const { trials } = live;
   const w = useWorkflow();
   const p = w.progress;
   // Trials recorded since this step began: what its plots show.
@@ -27,6 +30,7 @@ export function DataPane() {
 
   const top = TOPS[p.step];
   let eyebrow: string, title: string, text: string, next = "Next", ready = true;
+  let why = "";  // why Next is not available, shown on hover
   if (p.step === 0) {
     eyebrow = "Step 1 of 4 · may be skipped"; title = top.name;
     text = session ? "Run with the participant away from the rig. Each instrument passes only when all of its checks pass." : "Open the session first.";
@@ -38,7 +42,13 @@ export function DataPane() {
   } else if (p.step === 2) {
     const s = SUBS[p.sub];
     eyebrow = `Step 3 · participant set-up · ${p.sub + 1} of ${SUBS.length}`; title = s.title; text = s.text; next = s.next;
-    ready = setupReady(s.id, session?.metadata?.arm, since);
+    // The footer's clipping light, as it shows it.
+    const clip = integrity(rig, live).find((i) => i.id === "clipping");
+    const clipping = clip?.light === "warn";
+    ready = setupReady(s.id, session?.metadata?.arm, since, clipping);
+    if (s.id === "snap" && clipping) {
+      why = `The clipping indicator is on (${clip!.value}). Check the electrodes and the amplifier gain; Next unlocks once no clipping is seen.`;
+    }
   } else {
     eyebrow = "Step 4 of 4"; title = top.name; text = "Set-up is complete. The experiment workflows are not designed yet.";
   }
@@ -54,7 +64,10 @@ export function DataPane() {
         {top.skippable && <button type="button" className="btn" disabled={!session} onClick={() => w.next("skipped")}>Skip</button>}
         {p.step === 2 && p.sub > 0 && <button type="button" className="btn" onClick={() => w.back(2, p.sub - 1)}>Back</button>}
         {p.step < 3 && (
-          <button type="button" className="btn primary" style={{ minWidth: 160 }} disabled={!ready || !session} onClick={() => w.next()}>{next}</button>
+          // A disabled button gets no mouse events, so the reason is on a wrapper.
+          <span title={why || undefined} style={{ display: "inline-flex" }}>
+            <button type="button" className="btn primary" style={{ minWidth: 160 }} disabled={!ready || !session} onClick={() => w.next()}>{next}</button>
+          </span>
         )}
       </div>
       {p.step === 0 && <HardwareChecks />}
