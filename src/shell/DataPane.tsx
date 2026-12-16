@@ -58,9 +58,11 @@ export function DataPane() {
 
   return (
     <main className="datapane">
-      <div className="stepbar">
+      {/* The eyebrow runs across the whole bar, over the buttons, so "7 of 10" stays on one line (user, 2026-12-16). */}
+      <div className="stepbar" style={{ flexDirection: "column", alignItems: "stretch", gap: 0 }}>
+        <p className="eyebrow" style={{ color: "var(--accent)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{eyebrow}</p>
+        <div className="row" style={{ gap: 8, alignItems: "center" }}>
         <div style={{ flex: "1 1 0", minWidth: 0 }}>
-          <p className="eyebrow" style={{ color: "var(--accent)" }}>{eyebrow}</p>
           <h1>{title}</h1>
           <p className="steptext">{text}</p>
           {why && <p className="steptext" style={{ color: "var(--ink)", fontWeight: 600 }}>{why}</p>}
@@ -73,6 +75,7 @@ export function DataPane() {
             <button type="button" className="btn primary" style={{ minWidth: 160 }} disabled={!ready || !session} onClick={() => w.next()}>{next}</button>
           </span>
         )}
+        </div>
       </div>
       {p.step === 0 && <HardwareChecks />}
       {p.step === 1 && <Screening />}
