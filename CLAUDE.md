@@ -17,7 +17,8 @@ npm run typecheck && npm test
 ```
 
 A change is done when the typecheck and tests pass and the screens it
-touches have been looked at against the simulator, at 1440 × 900, light and
+touches have been looked at against the simulator, at 1280 × 800 (the rig's
+screen: 2560 × 1600 at 200 %, Edge full screen), light and
 dark, with no page scroll and no console errors (Playwright works).
 
 ## Rules
@@ -54,7 +55,7 @@ pane · status footer, all on one screen (no routes).
 | Session code instead of participant/study codes; `UpdateSession` for arm, screening, consent | Session file view after a restart; desktop shell and bundling (DES-0033: TBD) |
 | Submodules: `backend/` on its working branch, `design-file/` on `main` | The old trend data menu was dropped with the Live screen |
 | Header: safety chain is the controller link | Emergency stop and participant stop switch: none for now (user, 2026-12-15); no checks, no header tags |
-| No scrolling at 1440 × 900 on any workflow step or settings view (checked against the simulator, light and dark): the left pane widens to 600 px while a program's settings are open, with four control columns | |
+| No scrolling at 1280 × 800, the rig's screen, on any workflow step or settings view (checked against the simulator, light and dark): the left pane widens to 600 px while a program's settings are open, with four control columns; the views of the tiers shown are one row of tabs; no program revision or tier markers (settings apply as made); the ten set-up steps in two columns, SNAP beside CMAP. Settings shared by every channel say so ("· SNAP and CMAP", from the channels' labels) | In a maximised (not full-screen) window, 1280 × 665, the set-up step list still scrolls |
 | One clipping light per channel (footer and Data integrity), on its latest sweep, shown only once its electrodes are on: the SNAP step shows the SNAP light alone, both from the CMAP step. SNAP and CMAP electrode steps: Next waits until that step's own channel's light is clear (reason shown under the instructions); either step may be skipped. Enable stimulation (electrical settings) is apart from 0 mA: on, the DS5 is enabled while trials run, from 0 mA; off, it is disabled, the stimulation settings and the current arrows are greyed, and the recording keeps its timing from the ultrasound. Enable ultrasound likewise (off: no RF, the burst keeps its slot). No sham choice: a sham trial is one with the ultrasound off (user, 2026-12-16). Every trial starts on the generator's Sync, ultrasound on or off (backend). The workflow switches both on entering a set-up step (on, from 0, only where the step allows it: current from Locate to CMAP processing, ultrasound at coupling); the operator within it. Amplitudes are set only on the bars, not in the settings; pulse shape is the last row | Baseline noise limit: TBD |
 | Settings apply as they are made (no Live, Apply or Revert); a plot's settings are its own channel's; a reason (refusal, error) shows over the pane's foot until tapped away, not in a message box | Nothing is locked while stimulating yet (user, 2026-12-15); the backend would decide |
 

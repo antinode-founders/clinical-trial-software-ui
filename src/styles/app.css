@@ -198,7 +198,12 @@ fieldset.contents:disabled .clabel, fieldset.contents:disabled output, fieldset.
 .substeps { margin: 2px 0 6px 18px; border-left: 1px solid var(--rule); padding-left: 6px; }
 .stepitem { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 4px 8px; border: 1px solid transparent;
   border-radius: 6px; background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
-.stepitem.sub { min-height: 38px; padding: 2px 8px; }
+.stepitem.sub { min-height: 48px; padding: 2px 8px; }
+/* The ten set-up steps in two columns, read across (SNAP beside CMAP), so the list fits the rig's 1280 x 800
+   screen without scrolling (user, 2026-12-16). */
+.substeps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 4px; }
+.stepitem.sub { gap: 8px; }
+.stepitem.sub .sname { line-height: 1.25; }
 .stepitem:disabled { cursor: default; color: var(--ink); }
 .stepitem:not(:disabled):hover { background: var(--surface-2); }
 .stepitem.on { border-color: var(--accent); background: var(--accent-soft); }

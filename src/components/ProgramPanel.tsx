@@ -27,7 +27,6 @@ const TIERS: { id: Tier; n: string; name: string; subs: { id: string; name: stri
   { id: "proc", n: "3", name: "Processing", subs: [{ id: "win", name: "Windows" }, { id: "meas", name: "Measures" }, { id: "filt", name: "Filtering" }] },
   { id: "ranges", n: "4", name: "Limits", subs: [{ id: "ops", name: "Operating ranges" }, { id: "safety", name: "Safety limits" }] },
 ];
-const TIER_FIELD: Record<Tier, string> = { stim: "stimulation", meas: "measurement", proc: "processing", ranges: "ranges" };
 const US = "var(--series-1)";
 const ST = "var(--series-2)";
 
@@ -131,23 +130,19 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
 
   return (
     <WhyContext.Provider value={setWhy}>
-    <section aria-labelledby="h-prog" className="program" style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", gap: 8, position: "relative" }}>
-      <div className="slots" aria-label="Program state">
-        <h2 id="h-prog">Program</h2>
-        <span className="slot mono" style={{ width: "10ch", color: pending.length ? "var(--accent)" : "var(--muted)" }}>
-          {pending.length ? "preview" : `rev ${applied?.revision ?? ""}`}
-        </span>
-        <span className="slot tierdots" title="Tiers changed but not applied">
-          {TIERS.map((x) => <span key={x.id} className={pending.includes(TIER_FIELD[x.id]) ? "on" : ""}>{x.n}</span>)}
-        </span>
-        {!control.held && <span className="tag warn" title="Take control in the header">not in control · changes not sent</span>}
-      </div>
+    <section aria-label="Program" className="program" style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", gap: 8, position: "relative" }}>
+      {/* Settings apply as they are made, so there is no revision or unapplied-tier marker to show (user, 2026-12-16).
+          Without control, the settings pane's title row says that changes are not sent. */}
 
       {tier === "stim" && <WaveformPreview wave={wave} />}
 
-      {shown.length > 1 && <Tabs label="Program tiers" tabs={shown} value={tier} onChange={setTier} />}
-      <Tabs label={TIERS.find((t) => t.id === tier)!.name} variant="subtabs"
-        tabs={TIERS.find((t) => t.id === tier)!.subs} value={sub[tier]} onChange={(s) => setSub({ ...sub, [tier]: s })} />
+      {/* Every view of the tiers shown, in one row. */}
+      <Tabs label="Settings" variant="subtabs" tabs={shown.flatMap((t) => t.subs.map((s) => ({ id: `${t.id}.${s.id}`, name: s.name })))}
+        value={`${tier}.${sub[tier]}`} onChange={(v) => {
+          const [t, s] = v.split(".") as [Tier, string];
+          setTier(t);
+          setSub({ ...sub, [t]: s });
+        }} />
 
       <div style={{ flex: "1 1 0", minHeight: 0, padding: "4px 2px 0" }}>
         <div className="controls">
@@ -414,37 +409,49 @@ interface TierProps {
   view: string;
 }
 
+/** " · SNAP and CMAP": the label suffix of a setting that applies to every channel, from the channels' own labels
+ * ("Ch1 · SNAP · digit V"). Settings without it are the tapped channel's alone (user, 2026-12-16). */
+function allChannels(draft: Program): string {
+  const names = (draft.measurement?.channels ?? []).map((c) => c.label.split(" · ")[1] ?? c.channelId);
+  return names.length > 1 ? ` · ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : "";
+}
+
 function MeasurementControls({ draft, act, channel, view }: TierProps) {
   const { capabilities: caps } = useRig();
   if (!caps) return null;
+  const both = allChannels(draft);
   const ch = draft.measurement!.channels[channel];
   const dig = draft.measurement!.digitiser!;
   if (view === "amp") return <>
     <FilterResponse shape={caps.amplifierFilterShape} highPassMillihertz={ch.highPassMillihertz} lowPassHz={ch.lowPassHz}
       sampleRateHz={dig.sampleRateHz} />
-    <Stepper label="Gain" value={`×${ch.gain.toLocaleString("en-AU")}`}
-      onDec={act((d) => { d.measurement!.channels[channel].gain = stepList(caps.amplifierGains, ch.gain, -1); })}
-      onInc={act((d) => { d.measurement!.channels[channel].gain = stepList(caps.amplifierGains, ch.gain, 1); })} />
-    <Segmented label="Mains eliminator" value={ch.mainsEliminator} pick={(v) => act((d) => { d.measurement!.channels[channel].mainsEliminator = v; })}
-      options={[{ value: false, label: "Off" }, { value: true, label: "On" }]} />
-    <Segmented className="span2" label="High-pass" columns={4} value={ch.highPassMillihertz}
+    {/* Gain and the mains eliminator beside the band, so the view fits the rig's screen without scrolling. */}
+    <div className="span2" style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
+      <Stepper label="Gain" value={`×${ch.gain.toLocaleString("en-AU")}`}
+        onDec={act((d) => { d.measurement!.channels[channel].gain = stepList(caps.amplifierGains, ch.gain, -1); })}
+        onInc={act((d) => { d.measurement!.channels[channel].gain = stepList(caps.amplifierGains, ch.gain, 1); })} />
+      <Segmented label="Mains eliminator" value={ch.mainsEliminator} pick={(v) => act((d) => { d.measurement!.channels[channel].mainsEliminator = v; })}
+        options={[{ value: false, label: "Off" }, { value: true, label: "On" }]} />
+    </div>
+    {/* One row each, across the pane (at most 8 to a row: at least 48 px a choice). */}
+    <Segmented className="span2" label="High-pass" columns={Math.min(8, caps.highPassMillihertz.length)} value={ch.highPassMillihertz}
       pick={(v) => act((d) => { d.measurement!.channels[channel].highPassMillihertz = v; })}
       options={caps.highPassMillihertz.map((m) => ({ value: m, label: fmt.hzFromMilli(m), sub: m ? "Hz" : undefined }))} />
-    <Segmented className="span2" label="Low-pass" columns={4} value={ch.lowPassHz}
+    <Segmented className="span2" label="Low-pass" columns={Math.min(8, caps.lowPassHz.length)} value={ch.lowPassHz}
       pick={(v) => act((d) => { d.measurement!.channels[channel].lowPassHz = v; })}
       options={caps.lowPassHz.map((hz) => ({ value: hz, label: fmt.khz(hz), sub: "kHz" }))} />
   </>;
   return <>
-    <Segmented className="span2" label="Sample rate" columns={4} value={dig.sampleRateHz}
+    <Segmented className="span2" label={`Sample rate${both}`} columns={4} value={dig.sampleRateHz}
       pick={(v) => act((d) => { d.measurement!.digitiser!.sampleRateHz = v; })}
       options={caps.sampleRatesHz.map((hz) => ({ value: hz, label: String(hz / 1000), sub: "kS/s" }))} />
-    <Segmented className="span2" label="Input range" columns={4} value={dig.inputRangeMv}
+    <Segmented className="span2" label={`Input range${both}`} columns={4} value={dig.inputRangeMv}
       pick={(v) => act((d) => { d.measurement!.digitiser!.inputRangeMv = v; })}
       options={caps.inputRangesMv.map((mv) => ({ value: mv, label: `±${mv / 1000}`, sub: "V" }))} />
-    <Stepper label="Before stimulus" value={fmt.ms(dig.preStimulusUs)} unit="ms"
+    <Stepper label={`Before stimulus${both}`} value={fmt.ms(dig.preStimulusUs)} unit="ms"
       onDec={act((d) => { d.measurement!.digitiser!.preStimulusUs = Math.max(0, dig.preStimulusUs - 1000); })}
       onInc={act((d) => { d.measurement!.digitiser!.preStimulusUs = Math.min(20_000, dig.preStimulusUs + 1000); })} />
-    <Stepper label="After stimulus" value={fmt.ms(dig.postStimulusUs)} unit="ms"
+    <Stepper label={`After stimulus${both}`} value={fmt.ms(dig.postStimulusUs)} unit="ms"
       onDec={act((d) => { d.measurement!.digitiser!.postStimulusUs = Math.max(5_000, dig.postStimulusUs - 5000); })}
       onInc={act((d) => { d.measurement!.digitiser!.postStimulusUs = Math.min(100_000, dig.postStimulusUs + 5000); })} />
   </>;
@@ -453,6 +460,7 @@ function MeasurementControls({ draft, act, channel, view }: TierProps) {
 function ProcessingControls({ draft, act, channel, view }: TierProps) {
   const proc = draft.processing!;
   const ch = proc.channels[channel];
+  const both = allChannels(draft);
   if (view === "win") return <>
     <Stepper label="Window start" value={fmt.ms(ch.windowStartUs)} unit="ms" canDec={ch.windowStartUs > 0}
       onDec={act((d) => { d.processing!.channels[channel].windowStartUs = Math.max(0, ch.windowStartUs - 100); })}
@@ -471,12 +479,12 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
         { value: AmplitudeMethod.AREA, label: "Area" }, { value: AmplitudeMethod.RMS, label: "RMS" }]} />
     <Segmented className="span2" label="Latency" value={ch.latencyMethod} pick={(v) => act((d) => { d.processing!.channels[channel].latencyMethod = v; })}
       options={[{ value: LatencyMethod.ONSET, label: "Onset" }, { value: LatencyMethod.PEAK, label: "Peak" }]} />
-    <Segmented className="span2" label="Averaging (all channels)" value={proc.averagingSweeps}
+    <Segmented className="span2" label={`Averaging${both}`} value={proc.averagingSweeps}
       pick={(v) => act((d) => { d.processing!.averagingSweeps = v; })}
       options={[1, 2, 4, 8, 16].map((n) => ({ value: n, label: String(n), sub: n === 1 ? "sweep" : "sweeps" }))} />
   </>;
   return <>
-    <Segmented className="span2" label="Stimulus artefact" value={proc.artefact.case}
+    <Segmented className="span2" label={`Stimulus artefact${both}`} value={proc.artefact.case}
       pick={(v) => act((d) => {
         d.processing!.artefact =
           v === "blanking" ? { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: 500 }) }
@@ -488,10 +496,10 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
     {proc.artefact.case === "blanking" && (() => {
       const dur = proc.artefact.value.durationUs;
       const setDur = (us: number) => act((d) => { d.processing!.artefact = { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: us }) }; });
-      return <Stepper className="span2" label="Blanking" value={fmt.ms(dur)} unit="ms"
+      return <Stepper className="span2" label={`Blanking${both}`} value={fmt.ms(dur)} unit="ms"
         onDec={setDur(Math.max(0, dur - 100))} onInc={setDur(Math.min(3000, dur + 100))} />;
     })()}
-    <Segmented className="span2" label="Digital filter" value={proc.filter.case}
+    <Segmented className="span2" label={`Digital filter${both}`} value={proc.filter.case}
       pick={(v) => act((d) => {
         d.processing!.filter =
           v === "notch" ? { case: "notch", value: create(NotchFilterSchema, { centreHz: 50, harmonics: 3 }) }
@@ -499,7 +507,7 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
           : { case: "noFilter", value: create(NoFilterSchema) };
       })}
       options={[{ value: "noFilter", label: "Off" }, { value: "notch", label: "50 Hz notch" }, { value: "bandPass", label: "Band-pass" }]} />
-    <Segmented className="span2" label="Reject clipped sweeps" value={proc.rejectClippedSweeps}
+    <Segmented className="span2" label={`Reject clipped sweeps${both}`} value={proc.rejectClippedSweeps}
       pick={(v) => act((d) => { d.processing!.rejectClippedSweeps = v; })}
       options={[{ value: true, label: "Yes" }, { value: false, label: "No" }]} />
   </>;
@@ -562,7 +570,7 @@ function FilterResponse({ shape, highPassMillihertz, lowPassHz, sampleRateHz }: 
   const label = (f: number) => (f >= 1000 ? `${f / 1000}k` : String(f));
   return (
     <div className="span2" style={{ minWidth: 0 }}>
-      <div className="clabel"><span>Amplifier band · gain against frequency (dB, Hz)</span></div>
+      <div className="clabel"><span>Amplifier band · dB against Hz</span></div>
       <svg viewBox="0 0 1000 68" preserveAspectRatio="none" className="chart" style={{ height: 56 }} role="img"
         aria-label={`Amplifier band ${hp ? `${fmt.hzFromMilli(highPassMillihertz)} Hz` : "DC"} to ${fmt.khz(lowPassHz)} kHz`}>
         {ticks.map((f) => <line key={f} className="grid-line" x1={x(f)} y1="0" x2={x(f)} y2="68" />)}
@@ -576,7 +584,7 @@ function FilterResponse({ shape, highPassMillihertz, lowPassHz, sampleRateHz }: 
         {ticks.map((f) => <span key={f}>{label(f)}</span>)}
       </div>
       <div className="mono muted" style={{ fontSize: 10.5 }}>
-        −3 dB dashed · {hp ? `${fmt.hzFromMilli(highPassMillihertz)} Hz` : "DC"} – {fmt.khz(lowPassHz)} kHz · sampling limit (Nyquist) {fmt.khz(nyquist)} kHz
+        −3 dB dashed · Nyquist {fmt.khz(nyquist)} kHz
         {!drawn && " · filter shape not known: corners only"}
       </div>
     </div>

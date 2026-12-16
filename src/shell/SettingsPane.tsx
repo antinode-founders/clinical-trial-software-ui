@@ -19,7 +19,7 @@ import { BackConfirm } from "./WorkflowPane.js";
 
 export function SettingsPane({ selection }: { selection: Selection }) {
   const w = useWorkflow();
-  const { program } = useRig();
+  const { program, control } = useRig();
   const channels = program?.measurement?.channels ?? [];
   let title = "", kind = "Settings", body: ReactNode = null;
   switch (selection.kind) {
@@ -53,6 +53,10 @@ export function SettingsPane({ selection }: { selection: Selection }) {
           <p className="eyebrow">{kind}</p>
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>{title}</h2>
         </div>
+        {(selection.kind === "channel" || selection.kind === "stim") && !control.held && <>
+          <span className="spacer" />
+          <span className="tag warn" title="Take control in the header">not in control · changes not sent</span>
+        </>}
       </div>
       <div style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", gap: 10, overflowY: selection.kind === "channel" || selection.kind === "stim" ? "visible" : "auto" }}>
         {body}
@@ -67,16 +71,15 @@ function DisplaySettings({ channelId }: { channelId: string }) {
   const [dcOff, setDcOff] = useDcOff(channelId);
   const i = SCALES_UV.indexOf(scale);
   return (
-    <div className="lock" style={{ flexDirection: "column", alignItems: "stretch", gap: 6, flex: "none" }}>
-      <div className="clabel" style={{ margin: 0 }}><span>Display · software only, the recording is unchanged</span></div>
-      <div className="row">
+    <div className="lock" style={{ gap: 10, flex: "none", padding: "6px 10px" }}>
+      <div className="clabel" style={{ margin: 0, flex: "1 1 0", display: "block" }}>Display scale<br /><span className="muted">software only · the recording is unchanged</span></div>
+      <div className="row" style={{ flex: "none" }}>
         <div className="stepper" style={{ gridTemplateColumns: "48px 9ch 48px", height: 48, flex: "none" }}>
           <button type="button" aria-label="Smaller scale" disabled={i <= 0} onClick={() => setScale(SCALES_UV[Math.max(0, i - 1)])}>−</button>
           <output style={{ fontSize: 13 }}>±{uv(scale)}</output>
           <button type="button" aria-label="Larger scale" disabled={i < 0 || i >= SCALES_UV.length - 1}
             onClick={() => setScale(SCALES_UV[Math.min(SCALES_UV.length - 1, i + 1)])}>+</button>
         </div>
-        <span className="spacer" />
         <Toggle on={dcOff} onChange={setDcOff}><span style={{ fontSize: 12 }}>DC off</span></Toggle>
       </div>
     </div>
