@@ -1,6 +1,6 @@
 // Plots for the data pane. Each is a tile: tapping it opens its settings in the
 // left pane. Scales are fixed and chosen by the operator, never automatic.
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { useLive } from "../api/live.js";
 import { useRig } from "../api/rig.js";
@@ -12,7 +12,97 @@ import { isSelected, useWorkflow, type Selection } from "../workflow/context.js"
 
 export const CHANNEL_COLORS: Record<string, string> = { snap_digit_v: "var(--series-1)", cmap_adm: "var(--series-2)" };
 export const channelColor = (id: string) => CHANNEL_COLORS[id] ?? "var(--series-4)";
-const H = 220;
+
+// ── the plot frame (option C, user 2026-12-16) ──
+// Every plot fills its box. Its values sit inside it: each y value just below its grid line at the left (a
+// second scale at the right, in its line's colour), x values along the bottom; the unit is on the top y value
+// and the last x value. Drawn at the box's own pixel size, so text and points are never stretched.
+
+interface Axis { min: number; max: number; ticks: number[]; unit: string; color?: string }
+
+/** Round tick values from `min` to `max`, about `n` steps apart. */
+export function niceTicks(min: number, max: number, n = 5): number[] {
+  const raw = (max - min) / n;
+  const p = 10 ** Math.floor(Math.log10(raw || 1));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((st) => st >= raw) ?? 10 * p;
+  const out: number[] = [];
+  for (let v = Math.ceil(min / step - 1e-9) * step; v <= max + step * 1e-9; v += step) out.push(+v.toPrecision(6));
+  return out;
+}
+
+/** A scale from `min` up to a round top at or above `max`, in three to five round steps: the top value sits on
+ * the top edge, where it is labelled with the unit. */
+export function niceScale(min: number, max: number): { max: number; ticks: number[] } {
+  const span = Math.max(max - min, 1e-9);
+  const p = 10 ** Math.floor(Math.log10(span / 5));
+  const step = [1, 2, 2.5, 5, 10, 20, 25, 50].map((m) => m * p).find((st) => Math.ceil(span / st - 1e-9) <= 5) ?? 100 * p;
+  const top = +(min + Math.ceil(span / step - 1e-9) * step).toPrecision(6);
+  return { max: top, ticks: niceTicks(min, top, Math.round((top - min) / step)) };
+}
+
+const quarters = (min: number, max: number) => [0, 0.25, 0.5, 0.75, 1].map((f) => +(min + f * (max - min)).toPrecision(6));
+const num = (v: number) => String(+v.toPrecision(4));
+
+/** A plot box measured in pixels; `draw` gets its width and height. */
+function PlotBox({ draw }: { draw: (w: number, h: number) => ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setSize({ w: Math.floor(e.contentRect.width), h: Math.floor(e.contentRect.height) }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <span ref={ref} className="plotbox" style={{ position: "relative" }}>
+      {size.w > 0 && size.h > 0 && (
+        <svg width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} className="chart" aria-hidden="true"
+          style={{ position: "absolute", inset: 0 }}>
+          {draw(size.w, size.h)}
+        </svg>
+      )}
+    </span>
+  );
+}
+
+const scaler = (a: Axis, from: number, to: number) => (v: number) => from + ((v - a.min) / (a.max - a.min || 1)) * (to - from);
+
+/** Grid lines inside the box; the zero lines, where a scale crosses zero, a little stronger. */
+function Grid({ w, h, x, y }: { w: number; h: number; x: Axis; y: Axis }) {
+  const X = scaler(x, 0, w), Y = scaler(y, h, 0);
+  const inside = (v: number, a: Axis) => v > a.min && v < a.max;
+  const style = (v: number, a: Axis) => (v === 0 && a.min < 0 ? { stroke: "var(--muted)", opacity: 0.5 } : undefined);
+  return <>
+    {y.ticks.filter((v) => inside(v, y)).map((v) => <line key={`y${v}`} className="grid-line" x1="0" x2={w} y1={Y(v)} y2={Y(v)} style={style(v, y)} />)}
+    {x.ticks.filter((v) => inside(v, x)).map((v) => <line key={`x${v}`} className="grid-line" y1="0" y2={h} x1={X(v)} x2={X(v)} style={style(v, x)} />)}
+  </>;
+}
+
+/** The values, drawn over the data: y below its grid line (none on the bottom edge), x along the bottom. */
+function Labels({ w, h, x, y, y2, note }: { w: number; h: number; x: Axis; y: Axis; y2?: Axis; note?: string }) {
+  const X = scaler(x, 0, w);
+  const side = (a: Axis, right: boolean) => {
+    const Y = scaler(a, h, 0);
+    const top = Math.max(...a.ticks);
+    return a.ticks.filter((v) => v > a.min).map((v) => (
+      <text key={`${right}${v}`} className="plotlabel" x={right ? w - 4 : 4} y={Y(v) + 12} textAnchor={right ? "end" : "start"}
+        style={a.color ? { fill: a.color } : undefined}>{num(v)}{v === top && a.unit ? ` ${a.unit}` : ""}</text>
+    ));
+  };
+  const last = x.ticks[x.ticks.length - 1];
+  return <>
+    {side(y, false)}
+    {y2 && side(y2, true)}
+    {x.ticks.filter((v) => v > x.min).map((v) => (
+      <text key={`x${v}`} className="plotlabel" x={Math.min(w - 4, X(v) - 3)} y={h - 4} textAnchor="end">{num(v)}{v === last ? ` ${x.unit}` : ""}</text>
+    ))}
+    {note && !y2 && <text className="plotlabel" x={w - 4} y={12} textAnchor="end">{note}</text>}
+  </>;
+}
+
+/** µV, or mV from 1 mV: the unit a ± scale is labelled in, and the factor its values are divided by. */
+const voltUnit = (scaleUv: number) => (scaleUv >= 1000 ? { unit: "mV", per: 1000 } : { unit: "µV", per: 1 });
 
 /** A tappable tile; the selection it opens is shown as pressed. */
 export function Tile({ sel, label, title, readout, children, style }: {
@@ -47,7 +137,6 @@ export function ResponseTile({ channelId, window = false, style, noStimulus }: {
   const proc = program?.processing?.channels.find((c) => c.channelId === channelId);
   const pre = program?.measurement?.digitiser?.preStimulusUs ?? 0;
   const span = pre + (program?.measurement?.digitiser?.postStimulusUs ?? 10_000);
-  const x = (us: number) => ((us + pre) / span) * 600;
   const list = sweeps[channelId] ?? [];
   const color = channelColor(channelId);
   const [, kind, site] = (ch?.label ?? channelId).split(" · ");
@@ -59,19 +148,22 @@ export function ResponseTile({ channelId, window = false, style, noStimulus }: {
   return (
     <Tile sel={{ kind: "channel", channelId }} label={`${kind ?? channelId} plot`} style={style}
       title={<span style={{ color }}>{kind ?? channelId}{site ? ` · ${site}` : ""}</span>} readout={readout}>
-      <span className="plotbox">
-        <svg viewBox={`0 0 600 ${H}`} preserveAspectRatio="none" className="chart" aria-hidden="true">
-          {window && proc && <rect x={x(proc.windowStartUs)} y="0" width={x(proc.windowEndUs) - x(proc.windowStartUs)} height={H} style={{ fill: "var(--accent-soft)" }} />}
-          <line className="grid-line" x1="0" y1={H / 2} x2="600" y2={H / 2} />
-          <line className="grid-line" x1={x(0)} y1="0" x2={x(0)} y2={H} />
+      <PlotBox draw={(w, h) => {
+        const { unit, per } = voltUnit(scale);
+        const xa: Axis = { min: -pre / 1000, max: (span - pre) / 1000, ticks: niceTicks(-pre / 1000, (span - pre) / 1000, 6), unit: "ms" };
+        const ya: Axis = { min: -scale / per, max: scale / per, ticks: quarters(-scale / per, scale / per), unit };
+        const x = (us: number) => ((us + pre) / span) * w;
+        return <>
+          {window && proc && <rect x={x(proc.windowStartUs)} y="0" width={x(proc.windowEndUs) - x(proc.windowStartUs)} height={h} style={{ fill: "var(--accent-soft)" }} />}
+          <Grid w={w} h={h} x={xa} y={ya} />
           {list.map((s, k) => (
-            <polyline key={String(s.trialNumber)} className="trace" points={polyline(shown(s, dcOff), 600, H, -scale, scale)}
+            <polyline key={String(s.trialNumber)} className="trace" points={polyline(shown(s, dcOff), w, h, -scale, scale)}
               style={{ stroke: color, opacity: k === list.length - 1 ? 1 : 0.12 + 0.05 * k }} />
           ))}
-        </svg>
-      </span>
-      <span className="axis mono"><span>±{uv(scale)}{ch ? ` · gain ×${ch.gain.toLocaleString("en-AU")}` : ""}{dcOff ? " · DC off" : ""}</span>
-        <span>{fmt.ms(-pre)} to {fmt.ms(span - pre)} ms</span></span>
+          <Labels w={w} h={h} x={xa} y={ya}
+            note={[ch ? `gain ×${ch.gain.toLocaleString("en-AU")}` : "", dcOff ? "DC off" : ""].filter(Boolean).join(" · ")} />
+        </>;
+      }} />
     </Tile>
   );
 }
@@ -103,26 +195,33 @@ export function RollingTile({ title, label, values, lo, hi, unit, color, sel, re
   threshold?: number; style?: React.CSSProperties;
 }) {
   const n = values.length;
-  const pts = (vs: (number | undefined)[], a: number, b: number) =>
-    vs.map((v, i) => (v === undefined ? null : `${((i / Math.max(1, n - 1)) * 600).toFixed(1)},${(200 - ((Math.min(b, Math.max(a, v)) - a) / (b - a)) * 200).toFixed(1)}`))
-      .filter(Boolean).join(" ");
   const lastValue = [...values].reverse().find((v) => v !== undefined);
   return (
     <Tile sel={sel} label={label} title={title} style={style}
       readout={readout ?? (lastValue === undefined ? "—" : `${fmt.num(lastValue, lastValue < 10 ? 2 : 1)} ${unit}`)}>
-      <span className="plotbox">
-        <svg viewBox="0 0 600 200" preserveAspectRatio="none" className="chart" aria-hidden="true">
-          {threshold !== undefined && <line x1="0" x2="600" y1={200 - ((threshold - lo) / (hi - lo)) * 200} y2={200 - ((threshold - lo) / (hi - lo)) * 200}
-            style={{ stroke: "var(--muted)", strokeDasharray: "6 5", vectorEffect: "non-scaling-stroke" }} />}
-          <line className="grid-line" x1="0" y1="100" x2="600" y2="100" />
-          {second && <polyline className="trace" points={pts(second.values, second.lo, second.hi)} style={{ stroke: "var(--series-3)", strokeDasharray: "4 4" }} />}
-          <polyline className="trace" points={pts(values, lo, hi)} style={{ stroke: color, strokeWidth: 2 }} />
-        </svg>
-      </span>
-      <span className="axis mono">
-        <span>{lo}–{hi} {unit}{second ? ` · dashed: ${second.name} ${second.lo}–${second.hi}` : ""}</span>
-        <span>last {n} trials</span>
-      </span>
+      <PlotBox draw={(w, h) => {
+        // x: the trials of this step, 1 to n
+        const xa: Axis = { min: 1, max: Math.max(2, n), ticks: niceTicks(1, Math.max(2, n), 5).filter((v) => Number.isInteger(v)), unit: "trials" };
+        const ys = niceScale(lo, hi);
+        const ya: Axis = { min: lo, max: ys.max, ticks: ys.ticks, unit };
+        const y2s = second && niceScale(second.lo, second.hi);
+        const y2: Axis | undefined = second && y2s && { min: second.lo, max: y2s.max, ticks: y2s.ticks,
+          unit: second.name.split(" ").pop() ?? "", color: "var(--series-3)" };
+        const X = scaler(xa, 0, w);
+        const pts = (vs: (number | undefined)[], a: Axis) => {
+          const Y = scaler(a, h, 0);
+          return vs.map((v, i) => (v === undefined ? null : `${X(i + 1).toFixed(1)},${Y(Math.min(a.max, Math.max(a.min, v))).toFixed(1)}`)).filter(Boolean).join(" ");
+        };
+        const T = scaler(ya, h, 0);
+        // The second scale's values sit at its own round steps, without grid lines of their own.
+        return <>
+          <Grid w={w} h={h} x={xa} y={ya} />
+          {threshold !== undefined && <line x1="0" x2={w} y1={T(threshold)} y2={T(threshold)} style={{ stroke: "var(--muted)", strokeDasharray: "6 5" }} />}
+          {second && y2 && <polyline className="trace" points={pts(second.values, y2)} style={{ stroke: "var(--series-3)", strokeDasharray: "4 4" }} />}
+          <polyline className="trace" points={pts(values, ya)} style={{ stroke: color, strokeWidth: 2 }} />
+          <Labels w={w} h={h} x={xa} y={ya} y2={y2} />
+        </>;
+      }} />
     </Tile>
   );
 }
@@ -137,34 +236,22 @@ export function ActivationTile({ channelId, trials, style }: { channelId: string
     return m && t.stimulusCurrentUa !== undefined ? [{ x: t.stimulusCurrentUa / 1000, y: m.amplitude, unit: m.amplitudeUnit }] : [];
   });
   const maxMa = (program?.ranges?.maxStimulusCurrentUa ?? 10_000) / 1000;
-  const top = niceTop(Math.max(1, ...points.map((p) => p.y)));
+  const ys = niceScale(0, Math.max(1, ...points.map((p) => p.y)));
+  const top = ys.max;
   const unit = points[0]?.unit ?? "";
-  const X = (v: number) => 56 + (v / maxMa) * 529;
-  const Y = (v: number) => 215 - Math.min(1, v / top) * 200;
   return (
     <Tile label={`${kind ?? channelId} activation curve`} title={`${kind ?? channelId} activation curve`}
       readout={<span className="muted">{points.length} trials</span>} style={style}>
-      <span className="plotbox">
-        <svg viewBox="0 0 600 270" preserveAspectRatio="xMidYMid meet" className="chart" aria-hidden="true">
-          {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-            <g key={f}>
-              <line x1="56" x2="585" y1={Y(f * top)} y2={Y(f * top)} style={{ stroke: "var(--rule)" }} />
-              <text x="50" y={Y(f * top) + 6} textAnchor="end" style={{ font: "18px var(--font-data)", fill: "var(--muted)" }}>{+(f * top).toPrecision(3)}</text>
-            </g>
-          ))}
-          {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-            <text key={f} x={X(f * maxMa)} y="238" textAnchor="middle" style={{ font: "18px var(--font-data)", fill: "var(--muted)" }}>{+(f * maxMa).toFixed(1)}</text>
-          ))}
-          <text x="320" y="264" textAnchor="middle" style={{ font: "18px var(--font-data)", fill: "var(--muted)" }}>stimulus current (mA) · amplitude ({unit || "—"})</text>
-          {points.map((p, i) => <circle key={i} cx={X(p.x)} cy={Y(p.y)} r="4" style={{ fill: channelColor(channelId), opacity: 0.7 }} />)}
-        </svg>
-      </span>
+      <PlotBox draw={(w, h) => {
+        const xa: Axis = { min: 0, max: maxMa, ticks: niceTicks(0, maxMa, 4), unit: "mA" };
+        const ya: Axis = { min: 0, max: top, ticks: ys.ticks, unit };
+        const X = scaler(xa, 0, w), Y = scaler(ya, h, 0);
+        return <>
+          <Grid w={w} h={h} x={xa} y={ya} />
+          {points.map((p, i) => <circle key={i} cx={X(p.x)} cy={Y(Math.min(top, p.y))} r="3.5" style={{ fill: channelColor(channelId), opacity: 0.7 }} />)}
+          <Labels w={w} h={h} x={xa} y={ya} />
+        </>;
+      }} />
     </Tile>
   );
-}
-
-function niceTop(v: number): number {
-  const p = 10 ** Math.floor(Math.log10(v));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
-  return 10 * p;
 }
