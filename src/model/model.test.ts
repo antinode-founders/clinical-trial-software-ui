@@ -125,11 +125,12 @@ describe("workflow", () => {
     expect(channelsInUse({ ...START, step: 3 })).toBe("all");
   });
 
-  it("screens healthy volunteers: one exclusion item, no inclusion criteria, then consent", async () => {
+  it("screens healthy volunteers: eight exclusion items, no inclusion criteria, then consent", async () => {
     const { CONSENT_ITEMS, SCREENED_ITEMS, SCREENING } = await import("../workflow/model.js");
     expect(SCREENING.map((g) => g.group)).toEqual(["Exclusion criteria · none apply", "Consent"]);
-    expect(SCREENING[0].items).toEqual(["No pre-existing medical conditions · healthy volunteers only"]);
-    expect(SCREENED_ITEMS).toEqual([0]);
-    expect(CONSENT_ITEMS).toEqual([1, 2]);
+    expect(SCREENING[0].items).toHaveLength(8);
+    expect(SCREENING[0].items[0]).toBe("Pre-existing medical condition · healthy volunteers only");
+    expect(SCREENED_ITEMS).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(CONSENT_ITEMS).toEqual([8, 9]);
   });
 });

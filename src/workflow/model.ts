@@ -122,11 +122,23 @@ export function allows(p: Progress): { current: boolean; ultrasound: boolean } {
 
 /**
  * Screening items (DES-0033). The initial trial is of healthy volunteers (user, 2026-12-15): anyone with a
- * pre-existing medical condition is excluded. No inclusion criteria yet; a group goes back here if the
- * protocol gives some. Each group counts towards "screened" or "consent recorded".
+ * pre-existing medical condition is excluded, and so is anyone matching the other exclusion items (user,
+ * 2026-12-16). Each item is ticked once it does not apply. No inclusion criteria yet; a group goes back
+ * here if the protocol gives some. Each group counts towards "screened" or "consent recorded".
  */
 export const SCREENING: { group: string; records: "screened" | "consent"; items: string[] }[] = [
-  { group: "Exclusion criteria · none apply", records: "screened", items: ["No pre-existing medical conditions · healthy volunteers only"] },
+  {
+    group: "Exclusion criteria · none apply", records: "screened", items: [
+      "Pre-existing medical condition · healthy volunteers only",
+      "Under 18 years of age",
+      "Pre-existing nerve disorder in the arm, or a neurological condition affecting the arm",
+      "Implantable electrical device, such as a pacemaker",
+      "Pregnant",
+      "Broken or irritated skin at the sites",
+      "Metal implant in the arm",
+      "Reports to, or is supervised by, an investigator",
+    ],
+  },
   { group: "Consent", records: "consent", items: ["Information sheet given and questions answered", "Consent form signed and dated (paper)"] },
 ];
 // What each item records, in screen order (an item's tick is at its index here).
