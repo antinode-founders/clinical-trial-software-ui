@@ -165,7 +165,7 @@ export function ResponseTile({ channelId, window = false, style, noStimulus }: {
               style={{ stroke: color, opacity: k === list.length - 1 ? 1 : 0.12 + 0.05 * k }} />
           )))}
           <Labels w={w} h={h} x={xa} y={ya}
-            note={[ch ? `gain ×${ch.gain.toLocaleString("en-AU")}` : "", artefactNote(program), dcOff ? "DC off" : ""]
+            note={[ch ? `gain ×${ch.gain.toLocaleString("en-AU")}` : "", artefactNote(program, channelId), dcOff ? "DC off" : ""]
               .filter(Boolean).join(" · ")} />
         </>;
       }} />
@@ -178,8 +178,8 @@ export function ResponseTile({ channelId, window = false, style, noStimulus }: {
 const signal = (s: Sweep): number[] => (s.processedUv.length ? s.processedUv : s.samplesUv);
 
 /** "AMS" (artefact model subtracted) or "blanked": how the plotted signal was processed, when that changes what it shows. */
-function artefactNote(program: ReturnType<typeof useRig>["program"]): string {
-  const a = program?.processing?.artefact.case;
+function artefactNote(program: ReturnType<typeof useRig>["program"], channelId: string): string {
+  const a = program?.processing?.channels.find((c) => c.channelId === channelId)?.artefact.case;
   return a === "modelSubtraction" ? "AMS" : a === "blanking" ? "blanked" : "";
 }
 

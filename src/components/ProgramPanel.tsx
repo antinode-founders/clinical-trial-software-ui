@@ -14,7 +14,6 @@ import {
   type AmplifierFilterShape, AmplitudeMethod, ArtefactBlankingSchema, ArtefactModelSubtractionSchema, ArtefactTemplateSubtractionSchema, Baseline, BandPassFilterSchema,
   BiphasicAsymmetricPulseSchema, BiphasicSymmetricPulseSchema, ElectricalOutput, FilterFamily, HannEnvelopeSchema, LatencyMethod,
   MonophasicPulseSchema, NoArtefactRemovalSchema, NoFilterSchema, NotchFilterSchema, ParkerArtefactModelSchema, Polarity,
-  ArtefactFitWindowSchema,
   ProgramSchema, RectangularEnvelopeSchema, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
 } from "../gen/antinode/trial/v1/program_pb.js";
 import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle, WhyContext, type Act } from "./controls.js";
@@ -28,6 +27,8 @@ const TIERS: { id: Tier; n: string; name: string; subs: { id: string; name: stri
   { id: "proc", n: "3", name: "Processing", subs: [{ id: "win", name: "Windows" }, { id: "meas", name: "Measures" }, { id: "filt", name: "Filtering" }] },
   { id: "ranges", n: "4", name: "Limits", subs: [{ id: "ops", name: "Operating ranges" }, { id: "safety", name: "Safety limits" }] },
 ];
+// The one view whose settings every channel shares: one DAQ task records them all, on one sample clock and trigger.
+const SHARED = new Set(["meas.dig"]);
 const US = "var(--series-1)";
 const ST = "var(--series-2)";
 
@@ -137,13 +138,30 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
 
       {tier === "stim" && <WaveformPreview wave={wave} />}
 
-      {/* Every view of the tiers shown, in one row. */}
-      <Tabs label="Settings" variant="subtabs" tabs={shown.flatMap((t) => t.subs.map((s) => ({ id: `${t.id}.${s.id}`, name: s.name })))}
-        value={`${tier}.${sub[tier]}`} onChange={(v) => {
+      {/* Every view of the tiers shown, in one row. In a channel's pane, two groups: the views that are that
+          channel's alone, and the one that every channel shares (user, 2026-12-18). */}
+      {(() => {
+        const views = shown.flatMap((t) => t.subs.map((s) => ({ id: `${t.id}.${s.id}`, name: s.name })));
+        const value = `${tier}.${sub[tier]}`;
+        const pick = (v: string) => {
           const [t, s] = v.split(".") as [Tier, string];
           setTier(t);
           setSub({ ...sub, [t]: s });
-        }} />
+        };
+        if (!shown.some((t) => t.id === "meas")) return <Tabs label="Settings" variant="subtabs" tabs={views} value={value} onChange={pick} />;
+        const names = channelNames(draft);
+        const groups = [
+          { label: `${names[channel] ?? "This channel"} settings only`, tabs: views.filter((v) => !SHARED.has(v.id)) },
+          { label: `Settings affecting ${names.length === 2 ? `both ${names[0]} and ${names[1]}` : "every channel"}`,
+            tabs: views.filter((v) => SHARED.has(v.id)) },
+        ];
+        return <div className="tabgroups">
+          {groups.map((g) => <div key={g.label} className="tabgroup">
+            <span className="eyebrow">{g.label}</span>
+            <Tabs label={g.label} variant="subtabs" tabs={g.tabs} value={value} onChange={pick} />
+          </div>)}
+        </div>;
+      })()}
 
       <div style={{ flex: "1 1 0", minHeight: 0, padding: "4px 2px 0" }}>
         <div className="controls">
@@ -410,17 +428,14 @@ interface TierProps {
   view: string;
 }
 
-/** " · SNAP and CMAP": the label suffix of a setting that applies to every channel, from the channels' own labels
- * ("Ch1 · SNAP · digit V"). Settings without it are the tapped channel's alone (user, 2026-12-16). */
-function allChannels(draft: Program): string {
-  const names = (draft.measurement?.channels ?? []).map((c) => c.label.split(" · ")[1] ?? c.channelId);
-  return names.length > 1 ? ` · ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : "";
+/** Each channel's short name, from its label ("Ch1 · SNAP · digit V" → "SNAP"). */
+function channelNames(draft: Program): string[] {
+  return (draft.measurement?.channels ?? []).map((c) => c.label.split(" · ")[1] ?? c.channelId);
 }
 
 function MeasurementControls({ draft, act, channel, view }: TierProps) {
   const { capabilities: caps } = useRig();
   if (!caps) return null;
-  const both = allChannels(draft);
   const ch = draft.measurement!.channels[channel];
   const dig = draft.measurement!.digitiser!;
   if (view === "amp") return <>
@@ -434,6 +449,10 @@ function MeasurementControls({ draft, act, channel, view }: TierProps) {
       <Segmented label="Mains eliminator" value={ch.mainsEliminator} pick={(v) => act((d) => { d.measurement!.channels[channel].mainsEliminator = v; })}
         options={[{ value: false, label: "Off" }, { value: true, label: "On" }]} />
     </div>
+    {/* The DAQ input's range is set per channel. */}
+    <Segmented className="span2" label="Input range" columns={Math.min(8, caps.inputRangesMv.length)} value={ch.inputRangeMv}
+      pick={(v) => act((d) => { d.measurement!.channels[channel].inputRangeMv = v; })}
+      options={caps.inputRangesMv.map((mv) => ({ value: mv, label: `±${mv / 1000}`, sub: "V" }))} />
     {/* One row each, across the pane (at most 8 to a row: at least 48 px a choice). */}
     <Segmented className="span2" label="High-pass" columns={Math.min(8, caps.highPassMillihertz.length)} value={ch.highPassMillihertz}
       pick={(v) => act((d) => { d.measurement!.channels[channel].highPassMillihertz = v; })}
@@ -443,25 +462,24 @@ function MeasurementControls({ draft, act, channel, view }: TierProps) {
       options={caps.lowPassHz.map((hz) => ({ value: hz, label: fmt.khz(hz), sub: "kHz" }))} />
   </>;
   return <>
-    <Segmented className="span2" label={`Sample rate${both}`} columns={4} value={dig.sampleRateHz}
+    <Segmented className="span2" label="Sample rate" columns={4} value={dig.sampleRateHz}
       pick={(v) => act((d) => { d.measurement!.digitiser!.sampleRateHz = v; })}
       options={caps.sampleRatesHz.map((hz) => ({ value: hz, label: String(hz / 1000), sub: "kS/s" }))} />
-    <Segmented className="span2" label={`Input range${both}`} columns={4} value={dig.inputRangeMv}
-      pick={(v) => act((d) => { d.measurement!.digitiser!.inputRangeMv = v; })}
-      options={caps.inputRangesMv.map((mv) => ({ value: mv, label: `±${mv / 1000}`, sub: "V" }))} />
-    <Stepper label={`Before stimulus${both}`} value={fmt.ms(dig.preStimulusUs)} unit="ms"
+    <Stepper label="Before stimulus" value={fmt.ms(dig.preStimulusUs)} unit="ms"
       onDec={act((d) => { d.measurement!.digitiser!.preStimulusUs = Math.max(0, dig.preStimulusUs - 1000); })}
       onInc={act((d) => { d.measurement!.digitiser!.preStimulusUs = Math.min(20_000, dig.preStimulusUs + 1000); })} />
-    <Stepper label={`After stimulus${both}`} value={fmt.ms(dig.postStimulusUs)} unit="ms"
+    <Stepper label="After stimulus" value={fmt.ms(dig.postStimulusUs)} unit="ms"
       onDec={act((d) => { d.measurement!.digitiser!.postStimulusUs = Math.max(5_000, dig.postStimulusUs - 5000); })}
       onInc={act((d) => { d.measurement!.digitiser!.postStimulusUs = Math.min(100_000, dig.postStimulusUs + 5000); })} />
+    <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>
+      Every channel is recorded by one DAQ task, on one sample clock and one trigger, so these are shared.
+    </p>
   </>;
 }
 
 function ProcessingControls({ draft, act, channel, view }: TierProps) {
-  const proc = draft.processing!;
-  const ch = proc.channels[channel];
-  const both = allChannels(draft);
+  const ch = draft.processing!.channels[channel];
+  const edit = (f: (c: typeof ch) => void) => act((d) => f(d.processing!.channels[channel]));
   if (view === "win") return <>
     <Stepper label="Window start" value={fmt.ms(ch.windowStartUs)} unit="ms" canDec={ch.windowStartUs > 0}
       onDec={act((d) => { d.processing!.channels[channel].windowStartUs = Math.max(0, ch.windowStartUs - 100); })}
@@ -480,79 +498,71 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
         { value: AmplitudeMethod.AREA, label: "Area" }, { value: AmplitudeMethod.RMS, label: "RMS" }]} />
     <Segmented className="span2" label="Latency" value={ch.latencyMethod} pick={(v) => act((d) => { d.processing!.channels[channel].latencyMethod = v; })}
       options={[{ value: LatencyMethod.ONSET, label: "Onset" }, { value: LatencyMethod.PEAK, label: "Peak" }]} />
-    <Segmented className="span2" label={`Averaging${both}`} value={proc.averagingSweeps}
-      pick={(v) => act((d) => { d.processing!.averagingSweeps = v; })}
+    <Segmented className="span2" label="Averaging" value={ch.averagingSweeps}
+      pick={(v) => edit((c) => { c.averagingSweeps = v; })}
       options={[1, 2, 4, 8, 16].map((n) => ({ value: n, label: String(n), sub: n === 1 ? "sweep" : "sweeps" }))} />
+    <Segmented className="span2" label="Reject clipped sweeps" value={ch.rejectClippedSweeps}
+      pick={(v) => edit((c) => { c.rejectClippedSweeps = v; })}
+      options={[{ value: true, label: "Yes" }, { value: false, label: "No" }]} />
   </>;
   return <>
-    <Segmented className="span2" label={`Stimulus artefact${both}`} value={proc.artefact.case}
-      pick={(v) => act((d) => {
-        d.processing!.artefact =
+    <Segmented className="span2 full" label="Stimulus artefact" value={ch.artefact.case}
+      pick={(v) => edit((c) => {
+        c.artefact =
           v === "blanking" ? { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: 500 }) }
           : v === "templateSubtraction" ? { case: "templateSubtraction", value: create(ArtefactTemplateSubtractionSchema, { templateSweeps: 20, templateSource: "sham_trials" }) }
-          : v === "modelSubtraction" ? { case: "modelSubtraction", value: defaultModelSubtraction(d) }
+          : v === "modelSubtraction" ? { case: "modelSubtraction", value: defaultModelSubtraction(draft) }
           : { case: "noArtefactRemoval", value: create(NoArtefactRemovalSchema) };
       })}
       options={[{ value: "noArtefactRemoval", label: "None" }, { value: "blanking", label: "Blanking" },
         { value: "templateSubtraction", label: "Template", sub: "subtraction" },
         { value: "modelSubtraction", label: "Model", sub: "subtraction" }]} />
-    {proc.artefact.case === "modelSubtraction" && (() => {
-      const ams = proc.artefact.value;
+    {ch.artefact.case === "modelSubtraction" && (() => {
+      const ams = ch.artefact.value;
       const post = draft.measurement?.digitiser?.postStimulusUs ?? 10_000;
-      const i = ams.fitWindows.findIndex((w) => w.channelId === ch.channelId);
-      const fit = ams.fitWindows[i];
       const alpha = ams.model.case === "parker" ? ams.model.value.alphaPermille : 700;
-      const edit = (f: (a: typeof ams) => void) => act((d) => {
-        const a = d.processing!.artefact;
-        if (a.case === "modelSubtraction") f(a.value);
-      });
-      const setAlpha = (v: number) => edit((a) => { a.model = { case: "parker", value: create(ParkerArtefactModelSchema, { alphaPermille: v }) }; });
+      const editAms = (f: (a: typeof ams) => void) => edit((c) => { if (c.artefact.case === "modelSubtraction") f(c.artefact.value); });
+      const setAlpha = (v: number) => editAms((a) => { a.model = { case: "parker", value: create(ParkerArtefactModelSchema, { alphaPermille: v }) }; });
       return <>
-        <Segmented className="span2" label={`Artefact model${both}`} value={ams.model.case ?? "parker"} onChange={() => undefined}
+        <Segmented label="Artefact model" value={ams.model.case ?? "parker"} onChange={() => undefined}
           options={[{ value: "parker", label: "Parker", sub: "power law" }]} />
-        <Stepper className="span2" label={`Alpha (α)${both}`} value={(alpha / 1000).toFixed(2)}
+        <Stepper label="Alpha (α)" value={(alpha / 1000).toFixed(2)}
           onDec={setAlpha(alpha - 10)} onInc={setAlpha(alpha + 10)} />
-        {fit && <>
-          <Stepper label="Fit start" value={fmt.ms(fit.startUs)} unit="ms" canDec={fit.startUs > 0}
-            onDec={edit((a) => { a.fitWindows[i].startUs = Math.max(0, fit.startUs - 100); })}
-            onInc={edit((a) => { a.fitWindows[i].startUs = fit.startUs + 100; })} />
-          <Stepper label="Fit end" value={fmt.ms(fit.endUs)} unit="ms" canInc={fit.endUs < post}
-            onDec={edit((a) => { a.fitWindows[i].endUs = fit.endUs - 100; })}
-            onInc={edit((a) => { a.fitWindows[i].endUs = Math.min(post, fit.endUs + 100); })} />
-        </>}
-        <p className="span2 muted" style={{ margin: 0, fontSize: 12, alignSelf: "center" }}>
-          The artefact is fitted from the stimulus’s last edge, inside the fit window, and subtracted. The plot shows the
-          result; grey where it is not defined.
-        </p>
+        <Stepper label="Fit start" value={fmt.ms(ams.fitStartUs)} unit="ms" canDec={ams.fitStartUs > 0}
+          onDec={editAms((a) => { a.fitStartUs = Math.max(0, ams.fitStartUs - 100); })}
+          onInc={editAms((a) => { a.fitStartUs = ams.fitStartUs + 100; })} />
+        <Stepper label="Fit end" value={fmt.ms(ams.fitEndUs)} unit="ms" canInc={ams.fitEndUs < post}
+          onDec={editAms((a) => { a.fitEndUs = ams.fitEndUs - 100; })}
+          onInc={editAms((a) => { a.fitEndUs = Math.min(post, ams.fitEndUs + 100); })} />
       </>;
     })()}
-    {proc.artefact.case === "blanking" && (() => {
-      const dur = proc.artefact.value.durationUs;
-      const setDur = (us: number) => act((d) => { d.processing!.artefact = { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: us }) }; });
-      return <Stepper className="span2" label={`Blanking${both}`} value={fmt.ms(dur)} unit="ms"
+    {ch.artefact.case === "blanking" && (() => {
+      const dur = ch.artefact.value.durationUs;
+      const setDur = (us: number) => edit((c) => { c.artefact = { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: us }) }; });
+      return <Stepper className="span2" label="Blanking" value={fmt.ms(dur)} unit="ms"
         onDec={setDur(Math.max(0, dur - 100))} onInc={setDur(Math.min(3000, dur + 100))} />;
     })()}
-    <Segmented className="span2" label={`Digital filter${both}`} value={proc.filter.case}
-      pick={(v) => act((d) => {
-        d.processing!.filter =
+    <Segmented className="span2" label="Digital filter" value={ch.filter.case}
+      pick={(v) => edit((c) => {
+        c.filter =
           v === "notch" ? { case: "notch", value: create(NotchFilterSchema, { centreHz: 50, harmonics: 3 }) }
           : v === "bandPass" ? { case: "bandPass", value: create(BandPassFilterSchema, { lowHz: 20, highHz: 2000, order: 4 }) }
           : { case: "noFilter", value: create(NoFilterSchema) };
       })}
       options={[{ value: "noFilter", label: "Off" }, { value: "notch", label: "50 Hz notch" }, { value: "bandPass", label: "Band-pass" }]} />
-    <Segmented className="span2" label={`Reject clipped sweeps${both}`} value={proc.rejectClippedSweeps}
-      pick={(v) => act((d) => { d.processing!.rejectClippedSweeps = v; })}
-      options={[{ value: true, label: "Yes" }, { value: false, label: "No" }]} />
+    {ch.artefact.case === "modelSubtraction" && <p className="span2 muted" style={{ margin: 0, fontSize: 12, alignSelf: "center" }}>
+      The artefact is fitted from the stimulus’s last edge, inside the fit window, and subtracted. The plot shows the
+      result; grey where it is not defined.
+    </p>}
   </>;
 }
 
-/** Parker artefact model subtraction, α 0.7, fitted on every processed channel from 0.6 ms to the end of the
- * recording less 0.1 ms. The backend refuses a window it cannot use, e.g. one starting before the stimulus ends. */
+/** Parker artefact model subtraction, α 0.7, fitted from 0.6 ms to the end of the recording less 0.1 ms. The
+ * backend refuses a window it cannot use, e.g. one starting before the stimulus ends. */
 function defaultModelSubtraction(d: Program) {
-  const end = (d.measurement?.digitiser?.postStimulusUs ?? 10_000) - 100;
   return create(ArtefactModelSubtractionSchema, {
     model: { case: "parker", value: create(ParkerArtefactModelSchema, { alphaPermille: 700 }) },
-    fitWindows: (d.processing?.channels ?? []).map((c) => create(ArtefactFitWindowSchema, { channelId: c.channelId, startUs: 600, endUs: end })),
+    fitStartUs: 600, fitEndUs: (d.measurement?.digitiser?.postStimulusUs ?? 10_000) - 100,
   });
 }
 
