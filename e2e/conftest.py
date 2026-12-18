@@ -16,6 +16,8 @@ from playwright.sync_api import sync_playwright
 E2E = Path(__file__).resolve().parent
 ROOT = E2E.parent
 sys.path.insert(0, str(E2E))
+for stream in (sys.stdout, sys.stderr):   # the log is UTF-8 (µ, ≥, ·), whatever the Windows code page
+    stream.reconfigure(encoding="utf-8", errors="replace")
 
 from harness.backend import Backend  # noqa: E402
 from harness.findings import Findings  # noqa: E402

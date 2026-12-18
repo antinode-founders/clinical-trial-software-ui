@@ -22,25 +22,39 @@ from antinode.trial.v1 import program_pb2 as pb  # noqa: E402,F401  (re-exported
 class Backend:
     def __init__(self, url: str):
         self.url = url
-        self.session = SessionServiceClientSync(url)
-        self.program = ProgramServiceClientSync(url)
-        self.data = DataServiceClientSync(url)
+        self._new()
+
+    def _new(self):
+        # A pooled connection can hang on a socket the server has closed (60 s, rig 2026-12-18): short timeouts,
+        # and a fresh client to retry on.
+        self.session = SessionServiceClientSync(self.url, timeout_ms=5000)
+        self.program = ProgramServiceClientSync(self.url, timeout_ms=5000)
+        self.data = DataServiceClientSync(self.url, timeout_ms=5000)
+
+    def _call(self, fn):
+        for attempt in range(3):
+            try:
+                return fn()
+            except Exception:  # noqa: BLE001 - timeout or reset: once more on new connections
+                if attempt == 2:
+                    raise
+                self._new()
 
     def info(self):
-        return self.session.get_server_info(session_pb2.GetServerInfoRequest()).info
+        return self._call(lambda: self.session.get_server_info(session_pb2.GetServerInfoRequest())).info
 
     def active(self):
-        r = self.session.get_active_session(session_pb2.GetActiveSessionRequest())
+        r = self._call(lambda: self.session.get_active_session(session_pb2.GetActiveSessionRequest()))
         return r.session if r.HasField("session") else None
 
     def applied(self):
-        return self.program.get_program(control_pb2.GetProgramRequest()).applied
+        return self._call(lambda: self.program.get_program(control_pb2.GetProgramRequest())).applied
 
     def capabilities(self):
-        return self.program.get_capabilities(control_pb2.GetCapabilitiesRequest()).capabilities
+        return self._call(lambda: self.program.get_capabilities(control_pb2.GetCapabilitiesRequest())).capabilities
 
     def limits(self):
-        return self.program.get_safety_limits(control_pb2.GetSafetyLimitsRequest()).limits
+        return self._call(lambda: self.program.get_safety_limits(control_pb2.GetSafetyLimitsRequest())).limits
 
     def status(self, session_id: str = ""):
         for r in DataServiceClientSync(self.url, timeout_ms=5000).stream_status(
