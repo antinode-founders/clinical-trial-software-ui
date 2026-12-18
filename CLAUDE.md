@@ -9,7 +9,7 @@ the `backend/` submodule; read its `CLAUDE.md` before changing either.
 ## Working loop
 
 ```bash
-git submodule update --init
+git submodule update --init --recursive   # backend/ has its own submodule: antinode-algorithms
 (cd backend && uv sync --extra dev && make sim)   # simulator on :8080
 npm install
 npm run dev                  # http://localhost:5173

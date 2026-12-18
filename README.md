@@ -20,13 +20,13 @@ flowchart LR
 
 | Submodule | Repository | Tracks |
 |---|---|---|
-| `backend/` | clinical-trial-software-backend | `claude/confident-shannon-7nn9ta` until the backend has a `main` |
+| `backend/` | clinical-trial-software-backend (with its own submodule, `antinode-algorithms/`) | `main` |
 | `design-file/` | ulnar-nerve-trial-design | `main` |
 
 ```bash
 git clone --recurse-submodules https://github.com/antinode-founders/clinical-trial-software-ui
-git submodule update --init            # in a clone made without --recurse-submodules
-git submodule update --remote backend  # move to the backend's latest commit, then commit the new pointer
+git submodule update --init --recursive  # in a clone made without --recurse-submodules
+git submodule update --remote backend && git submodule update --init --recursive  # move to the backend's latest main, then commit the new pointer
 ```
 
 ## Running against the simulator

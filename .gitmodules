@@ -1,7 +1,7 @@
 [submodule "backend"]
 	path = backend
 	url = ../clinical-trial-software-backend.git
-	branch = claude/confident-shannon-7nn9ta
+	branch = main
 [submodule "design-file"]
 	path = design-file
 	url = ../ulnar-nerve-trial-design.git
