@@ -100,3 +100,29 @@ export function polyline(values: ArrayLike<number>, w: number, h: number, lo: nu
   }
   return out.join(" ");
 }
+
+/** Polylines for values scaled into a w × h box, broken where a value is undefined (NaN): one string of points
+ * per defined run, and the undefined runs as [from, to] x spans, so a plot can show where nothing is defined. */
+export function segments(values: ArrayLike<number>, w: number, h: number, lo: number, hi: number):
+  { lines: string[]; gaps: [number, number][] } {
+  const n = values.length;
+  const x = (i: number) => (i / Math.max(1, n - 1)) * w;
+  const lines: string[] = [];
+  const gaps: [number, number][] = [];
+  let run: string[] = [];
+  let gapFrom = -1;
+  for (let i = 0; i < n; i++) {
+    const v = values[i];
+    if (Number.isFinite(v)) {
+      if (gapFrom >= 0) { gaps.push([x(gapFrom), x(i)]); gapFrom = -1; }
+      const y = h - ((v - lo) / (hi - lo || 1)) * h;
+      run.push(`${x(i).toFixed(1)},${Math.max(-2, Math.min(h + 2, y)).toFixed(1)}`);
+    } else {
+      if (run.length) { lines.push(run.join(" ")); run = []; }
+      if (gapFrom < 0) gapFrom = i;
+    }
+  }
+  if (run.length) lines.push(run.join(" "));
+  if (gapFrom >= 0) gaps.push([x(gapFrom), w]);
+  return { lines, gaps };
+}

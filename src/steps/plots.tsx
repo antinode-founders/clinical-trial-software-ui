@@ -7,7 +7,7 @@ import { useRig } from "../api/rig.js";
 import type { Sweep, TrialRecord } from "../gen/antinode/trial/v1/data_pb.js";
 import { useDcOff, useScale, uv } from "../model/display.js";
 import { fmt } from "../model/program.js";
-import { polyline } from "../model/waveform.js";
+import { segments } from "../model/waveform.js";
 import { isSelected, useWorkflow, type Selection } from "../workflow/context.js";
 
 export const CHANNEL_COLORS: Record<string, string> = { snap_digit_v: "var(--series-1)", cmap_adm: "var(--series-2)" };
@@ -156,30 +156,48 @@ export function ResponseTile({ channelId, window = false, style, noStimulus }: {
         return <>
           {window && proc && <rect x={x(proc.windowStartUs)} y="0" width={x(proc.windowEndUs) - x(proc.windowStartUs)} height={h} style={{ fill: "var(--accent-soft)" }} />}
           <Grid w={w} h={h} x={xa} y={ya} />
-          {list.map((s, k) => (
-            <polyline key={String(s.trialNumber)} className="trace" points={polyline(shown(s, dcOff), w, h, -scale, scale)}
-              style={{ stroke: color, opacity: k === list.length - 1 ? 1 : 0.12 + 0.05 * k }} />
+          {/* Where the processing leaves the signal undefined, e.g. outside an artefact model's fit window. */}
+          {latest && segments(shown(latest, dcOff), w, h, -scale, scale).gaps.map(([a, b]) => (
+            <rect key={`gap${a}`} x={a} y="0" width={Math.max(1, b - a)} height={h} style={{ fill: "var(--surface-2)" }} />
           ))}
+          {list.map((s, k) => segments(shown(s, dcOff), w, h, -scale, scale).lines.map((pts, j) => (
+            <polyline key={`${s.trialNumber}.${j}`} className="trace" points={pts}
+              style={{ stroke: color, opacity: k === list.length - 1 ? 1 : 0.12 + 0.05 * k }} />
+          )))}
           <Labels w={w} h={h} x={xa} y={ya}
-            note={[ch ? `gain ×${ch.gain.toLocaleString("en-AU")}` : "", dcOff ? "DC off" : ""].filter(Boolean).join(" · ")} />
+            note={[ch ? `gain ×${ch.gain.toLocaleString("en-AU")}` : "", artefactNote(program), dcOff ? "DC off" : ""]
+              .filter(Boolean).join(" · ")} />
         </>;
       }} />
     </Tile>
   );
 }
 
+/** The signal a sweep's plot shows: the processed one (after the program's transforms: baseline, artefact
+ * removal) when the backend sends it, otherwise the raw samples. */
+const signal = (s: Sweep): number[] => (s.processedUv.length ? s.processedUv : s.samplesUv);
+
+/** "AMS" (artefact model subtracted) or "blanked": how the plotted signal was processed, when that changes what it shows. */
+function artefactNote(program: ReturnType<typeof useRig>["program"]): string {
+  const a = program?.processing?.artefact.case;
+  return a === "modelSubtraction" ? "AMS" : a === "blanking" ? "blanked" : "";
+}
+
 /** Display only: the mean of the pre-stimulus samples taken off (all samples if none are pre-stimulus). */
 function shown(s: Sweep, dcOff: boolean): ArrayLike<number> {
-  if (!dcOff) return s.samplesUv;
+  const values = signal(s);
+  if (!dcOff) return values;
   const n = Math.max(0, Math.round((-s.firstSampleUs * s.sampleRateHz) / 1e6));
-  const part = n > 0 ? s.samplesUv.slice(0, n) : s.samplesUv;
+  const part = (n > 0 ? values.slice(0, n) : values).filter(Number.isFinite);
   let sum = 0;
   for (const v of part) sum += v;
   const mean = part.length ? sum / part.length : 0;
-  return s.samplesUv.map((v) => v - mean);
+  return values.map((v) => v - mean);
 }
 
-function rms(a: ArrayLike<number>): number {
+/** The RMS about the mean of the defined values. */
+function rms(all: ArrayLike<number>): number {
+  const a = Array.from(all).filter(Number.isFinite);
   let mean = 0;
   for (let i = 0; i < a.length; i++) mean += a[i];
   mean /= a.length || 1;

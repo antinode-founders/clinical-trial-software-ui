@@ -5,7 +5,7 @@ import {
   ElectricalOutput, ProgramSchema, UltrasoundOutput, type Program,
 } from "../gen/antinode/trial/v1/program_pb.js";
 import { changedTiers, edited, fmt, stepList, stepRange } from "./program.js";
-import { envelopeAt, waveform } from "./waveform.js";
+import { envelopeAt, segments, waveform } from "./waveform.js";
 
 const base = (): Program =>
   create(ProgramSchema, {
@@ -132,5 +132,16 @@ describe("workflow", () => {
     expect(SCREENING[0].items[0]).toBe("Pre-existing medical condition · healthy volunteers only");
     expect(SCREENED_ITEMS).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(CONSENT_ITEMS).toEqual([8, 9]);
+  });
+});
+
+describe("segments", () => {
+  it("breaks the line where values are undefined and reports the gaps", () => {
+    const r = segments([0, 1, NaN, NaN, 1, 0], 50, 10, 0, 1);
+    expect(r.lines).toEqual(["0.0,10.0 10.0,0.0", "40.0,0.0 50.0,10.0"]);
+    expect(r.gaps).toEqual([[20, 40]]);
+  });
+  it("runs a gap to the end", () => {
+    expect(segments([0, NaN], 10, 10, 0, 1).gaps).toEqual([[10, 10]]);
   });
 });

@@ -11,9 +11,10 @@ import { api } from "../api/client.js";
 import { useRig } from "../api/rig.js";
 import type { LimitViolation } from "../gen/antinode/trial/v1/common_pb.js";
 import {
-  type AmplifierFilterShape, AmplitudeMethod, ArtefactBlankingSchema, ArtefactTemplateSubtractionSchema, Baseline, BandPassFilterSchema,
+  type AmplifierFilterShape, AmplitudeMethod, ArtefactBlankingSchema, ArtefactModelSubtractionSchema, ArtefactTemplateSubtractionSchema, Baseline, BandPassFilterSchema,
   BiphasicAsymmetricPulseSchema, BiphasicSymmetricPulseSchema, ElectricalOutput, FilterFamily, HannEnvelopeSchema, LatencyMethod,
-  MonophasicPulseSchema, NoArtefactRemovalSchema, NoFilterSchema, NotchFilterSchema, Polarity,
+  MonophasicPulseSchema, NoArtefactRemovalSchema, NoFilterSchema, NotchFilterSchema, ParkerArtefactModelSchema, Polarity,
+  ArtefactFitWindowSchema,
   ProgramSchema, RectangularEnvelopeSchema, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
 } from "../gen/antinode/trial/v1/program_pb.js";
 import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle, WhyContext, type Act } from "./controls.js";
@@ -489,10 +490,42 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
         d.processing!.artefact =
           v === "blanking" ? { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: 500 }) }
           : v === "templateSubtraction" ? { case: "templateSubtraction", value: create(ArtefactTemplateSubtractionSchema, { templateSweeps: 20, templateSource: "sham_trials" }) }
+          : v === "modelSubtraction" ? { case: "modelSubtraction", value: defaultModelSubtraction(d) }
           : { case: "noArtefactRemoval", value: create(NoArtefactRemovalSchema) };
       })}
       options={[{ value: "noArtefactRemoval", label: "None" }, { value: "blanking", label: "Blanking" },
-        { value: "templateSubtraction", label: "Template", sub: "subtraction" }]} />
+        { value: "templateSubtraction", label: "Template", sub: "subtraction" },
+        { value: "modelSubtraction", label: "Model", sub: "subtraction" }]} />
+    {proc.artefact.case === "modelSubtraction" && (() => {
+      const ams = proc.artefact.value;
+      const post = draft.measurement?.digitiser?.postStimulusUs ?? 10_000;
+      const i = ams.fitWindows.findIndex((w) => w.channelId === ch.channelId);
+      const fit = ams.fitWindows[i];
+      const alpha = ams.model.case === "parker" ? ams.model.value.alphaPermille : 700;
+      const edit = (f: (a: typeof ams) => void) => act((d) => {
+        const a = d.processing!.artefact;
+        if (a.case === "modelSubtraction") f(a.value);
+      });
+      const setAlpha = (v: number) => edit((a) => { a.model = { case: "parker", value: create(ParkerArtefactModelSchema, { alphaPermille: v }) }; });
+      return <>
+        <Segmented className="span2" label={`Artefact model${both}`} value={ams.model.case ?? "parker"} onChange={() => undefined}
+          options={[{ value: "parker", label: "Parker", sub: "power law" }]} />
+        <Stepper className="span2" label={`Alpha (α)${both}`} value={(alpha / 1000).toFixed(2)}
+          onDec={setAlpha(alpha - 10)} onInc={setAlpha(alpha + 10)} />
+        {fit && <>
+          <Stepper label="Fit start" value={fmt.ms(fit.startUs)} unit="ms" canDec={fit.startUs > 0}
+            onDec={edit((a) => { a.fitWindows[i].startUs = Math.max(0, fit.startUs - 100); })}
+            onInc={edit((a) => { a.fitWindows[i].startUs = fit.startUs + 100; })} />
+          <Stepper label="Fit end" value={fmt.ms(fit.endUs)} unit="ms" canInc={fit.endUs < post}
+            onDec={edit((a) => { a.fitWindows[i].endUs = fit.endUs - 100; })}
+            onInc={edit((a) => { a.fitWindows[i].endUs = Math.min(post, fit.endUs + 100); })} />
+        </>}
+        <p className="span2 muted" style={{ margin: 0, fontSize: 12, alignSelf: "center" }}>
+          The artefact is fitted from the stimulus’s last edge, inside the fit window, and subtracted. The plot shows the
+          result; grey where it is not defined.
+        </p>
+      </>;
+    })()}
     {proc.artefact.case === "blanking" && (() => {
       const dur = proc.artefact.value.durationUs;
       const setDur = (us: number) => act((d) => { d.processing!.artefact = { case: "blanking", value: create(ArtefactBlankingSchema, { durationUs: us }) }; });
@@ -511,6 +544,16 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
       pick={(v) => act((d) => { d.processing!.rejectClippedSweeps = v; })}
       options={[{ value: true, label: "Yes" }, { value: false, label: "No" }]} />
   </>;
+}
+
+/** Parker artefact model subtraction, α 0.7, fitted on every processed channel from 0.6 ms to the end of the
+ * recording less 0.1 ms. The backend refuses a window it cannot use, e.g. one starting before the stimulus ends. */
+function defaultModelSubtraction(d: Program) {
+  const end = (d.measurement?.digitiser?.postStimulusUs ?? 10_000) - 100;
+  return create(ArtefactModelSubtractionSchema, {
+    model: { case: "parker", value: create(ParkerArtefactModelSchema, { alphaPermille: 700 }) },
+    fitWindows: (d.processing?.channels ?? []).map((c) => create(ArtefactFitWindowSchema, { channelId: c.channelId, startUs: 600, endUs: end })),
+  });
 }
 
 function SafetyLimitsList() {
