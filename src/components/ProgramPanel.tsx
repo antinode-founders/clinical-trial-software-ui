@@ -24,7 +24,7 @@ type Tier = "stim" | "meas" | "proc" | "ranges";
 const TIERS: { id: Tier; n: string; name: string; subs: { id: string; name: string }[] }[] = [
   { id: "stim", n: "1", name: "Stimulation", subs: [{ id: "us", name: "Ultrasound" }, { id: "el", name: "Electrical" }, { id: "tim", name: "Timing" }] },
   { id: "meas", n: "2", name: "Measurement", subs: [{ id: "amp", name: "Amplifier" }, { id: "dig", name: "Digitiser" }] },
-  { id: "proc", n: "3", name: "Processing", subs: [{ id: "win", name: "Windows" }, { id: "meas", name: "Measures" }, { id: "filt", name: "Filtering" }] },
+  { id: "proc", n: "3", name: "Processing", subs: [{ id: "filt", name: "Filtering" }, { id: "win", name: "Windows" }, { id: "meas", name: "Measures" }] },
   { id: "ranges", n: "4", name: "Limits", subs: [{ id: "ops", name: "Operating ranges" }, { id: "safety", name: "Safety limits" }] },
 ];
 const US = "var(--series-1)";
@@ -469,8 +469,6 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
     <Stepper label="Window end" value={fmt.ms(ch.windowEndUs)} unit="ms"
       onDec={act((d) => { d.processing!.channels[channel].windowEndUs = Math.max(ch.windowStartUs + 100, ch.windowEndUs - 100); })}
       onInc={act((d) => { d.processing!.channels[channel].windowEndUs = ch.windowEndUs + 100; })} />
-    <Segmented className="span2" label="Baseline" value={ch.baseline} pick={(v) => act((d) => { d.processing!.channels[channel].baseline = v; })}
-      options={[{ value: Baseline.PRE_STIMULUS, label: "Pre-stimulus" }, { value: Baseline.NONE, label: "None" }]} />
     <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>The shaded band on each response plot is its measurement window.</p>
   </>;
   if (view === "meas") return <>
@@ -487,7 +485,10 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
       pick={(v) => edit((c) => { c.rejectClippedSweeps = v; })}
       options={[{ value: true, label: "Yes" }, { value: false, label: "No" }]} />
   </>;
+  // Filtering's steps in the order they act on the sweep: baseline, artefact removal, filter.
   return <>
+    <Segmented className="span2" label="Baseline" value={ch.baseline} pick={(v) => edit((c) => { c.baseline = v; })}
+      options={[{ value: Baseline.PRE_STIMULUS, label: "Pre-stimulus" }, { value: Baseline.NONE, label: "None" }]} />
     <Segmented className="span2 full" label="Stimulus artefact" value={ch.artefact.case}
       pick={(v) => edit((c) => {
         c.artefact =
