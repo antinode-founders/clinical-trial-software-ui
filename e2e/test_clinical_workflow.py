@@ -88,10 +88,18 @@ def set_current(ui: Ui, backend: Backend, ma: float, timeout_s: float = 40) -> i
     while p.stimulation.electrical.amplitude_ua != target and time.monotonic() < end:
         cur = p.stimulation.electrical.amplitude_ua
         arrow = ui.raise_("current") if cur < target else ui.lower("current")
-        if not arrow.is_enabled():
+        waited = time.monotonic()
+        while arrow.evaluate("e => e.disabled") and time.monotonic() - waited < 10:
+            time.sleep(0.2)
+        if time.monotonic() - waited > 2 and FINDINGS:
+            FINDINGS.note("current arrow disabled for a while", f"{time.monotonic() - waited:.1f} s before it could be tapped")
+        if arrow.evaluate("e => e.disabled"):   # natively disabled; a greyed (aria-disabled) arrow is still tapped
             break
-        arrow.click()
+        arrow.click(force=arrow.get_attribute("aria-disabled") == "true")
         p = backend.wait_program(lambda q: q.stimulation.electrical.amplitude_ua != cur, 5)
+        time.sleep(0.4)
+        if p.stimulation.electrical.amplitude_ua == cur and FINDINGS:
+            FINDINGS.note("current arrow did nothing", ui.stim_why.inner_text() if ui.stim_why.count() else "no reason shown")
     return p.stimulation.electrical.amplitude_ua
 
 
@@ -101,10 +109,18 @@ def set_ultrasound(ui: Ui, backend: Backend, permille: int, timeout_s: float = 4
     while p.stimulation.ultrasound.amplitude_permille != permille and time.monotonic() < end:
         cur = p.stimulation.ultrasound.amplitude_permille
         arrow = ui.raise_("ultrasound") if cur < permille else ui.lower("ultrasound")
-        if not arrow.is_enabled():
+        waited = time.monotonic()
+        while arrow.evaluate("e => e.disabled") and time.monotonic() - waited < 10:
+            time.sleep(0.2)
+        if time.monotonic() - waited > 2 and FINDINGS:
+            FINDINGS.note("ultrasound arrow disabled for a while", f"{time.monotonic() - waited:.1f} s before it could be tapped")
+        if arrow.evaluate("e => e.disabled"):   # natively disabled; a greyed (aria-disabled) arrow is still tapped
             break
-        arrow.click()
+        arrow.click(force=arrow.get_attribute("aria-disabled") == "true")
         p = backend.wait_program(lambda q: q.stimulation.ultrasound.amplitude_permille != cur, 5)
+        time.sleep(0.4)
+        if p.stimulation.ultrasound.amplitude_permille == cur and FINDINGS:
+            FINDINGS.note("ultrasound arrow did nothing", ui.stim_why.inner_text() if ui.stim_why.count() else "no reason shown")
     return p.stimulation.ultrasound.amplitude_permille
 
 
@@ -114,6 +130,7 @@ def tap(ui: Ui, backend: Backend, control, done, timeout_s: float = 8):
     blocked = control.get_attribute("aria-disabled") == "true"
     control.click(force=blocked)
     p = backend.wait_program(done, 2 if blocked else timeout_s)
+    time.sleep(0.4)   # the UI takes the applied program; a tap before that is lost (see "tap race")
     if not done(p):
         why = ui.toast.inner_text() if ui.toast.is_visible() else ui.stim_why.inner_text() if ui.stim_why.count() else ""
         if FINDINGS:
@@ -152,6 +169,9 @@ def test_clinical_workflow(page: Page, servers, backend: Backend, hamish: Hamish
             print("could not STOP at the end:", e)
         f.area = "Console"
         f.check("no console errors", not page.errors, "none", " | ".join(page.errors[:5]) or "none")
+        f.area = "Backend answers"
+        for _, call, text in page.api_log:
+            f.note(call, text)
     assert not f.failed, f"{len(f.failed)} checks failed; see e2e/results/findings.md"
 
 
@@ -436,8 +456,12 @@ def _run(ui: Ui, f: Findings, backend: Backend, hamish: Hamish, servers):
     steady = rec.wait(t3 - 1, 6, 20, lambda t: t.HasField("stimulus_load_ohm") and t.stimulus_current_ua == 3000)
     loads = [t.stimulus_load_ohm for t in steady]
     if loads:
-        f.near("stimulator load at 3 mA vs the PCB's 249.5 Ω (coarse)", statistics.median(loads), 249.5, 0.35)
-        f.note("stimulator loads reported at 3 mA (Ω)", ", ".join(f"{x:.0f}" for x in loads))
+        # The DS5 reports peak voltage in 1.25 V steps (drivers/ds5.py): at 3 mA into 249.5 Ω (0.75 V) the load
+        # can only read as 0 or ~417 Ω, so this is within that step, not an accuracy check.
+        f.near("stimulator load at 3 mA vs the PCB's 249.5 Ω, within the DS5's 1.25 V step", statistics.median(loads),
+               249.5, 0, 1.25 / 0.003)
+        f.note("stimulator loads reported at 3 mA (Ω)", ", ".join(f"{x:.0f}" for x in loads) +
+               " · the footer shows this as the electrode impedance")
         z = ui.footer.locator(".light", has_text=re.compile(r"Z \d"))
         f.check("footer shows the impedance", z.count() == 1, "Z x.x kΩ", ui.footer.locator(".light").all_inner_texts())
     else:
@@ -570,12 +594,36 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
     if a and math.isfinite(full_amp):
         f.near("response size unchanged by the gain (µV at the input)", statistics.median(a), full_amp, 0.2)
     tap(ui, backend, ui.dec("Gain"), lambda q: q.measurement.channels[i].gain == g0)
+    if ch == SNAP:
+        # Tap race: a second tap made as soon as the first has reached the backend (an operator stepping quickly).
+        gains = list(caps.amplifier_gains)
+        lost = 0
+        for _ in range(3):
+            g = backend.applied().measurement.channels[i].gain
+            ui.inc("Gain").click()
+            backend.wait_program(lambda q: q.measurement.channels[i].gain != g, 5)
+            ui.inc("Gain").click()
+            want = gains[min(len(gains) - 1, gains.index(g) + 2)]
+            got = backend.wait_program(lambda q: q.measurement.channels[i].gain == want, 3).measurement.channels[i].gain
+            lost += got != want
+            time.sleep(0.5)
+            while backend.applied().measurement.channels[i].gain != g:   # back, slowly
+                cur = backend.applied().measurement.channels[i].gain
+                tap(ui, backend, ui.dec("Gain"), lambda q: q.measurement.channels[i].gain != cur)
+        f.check("tap race: a second tap right after the first has applied is kept (3 tries)", lost == 0, "0 lost",
+                f"{lost} of 3 second taps lost (ProgramPanel.apply sets the draft to the applied program)")
     on = ui.radio("Mains eliminator", "On")
     on.click(force=True)
-    time.sleep(0.6)
+    shown, t_on = 0.0, time.monotonic()
+    reason = ui.toast.inner_text() if ui.toast.is_visible() else ""
+    while time.monotonic() - t_on < 5 and ui.toast.is_visible():
+        shown = time.monotonic() - t_on
+        time.sleep(0.1)
     mains = backend.applied().measurement.channels[i].mains_eliminator
     f.check("mains eliminator On: refused (not installed) and said why, or applied",
-            ui.toast.is_visible() or mains, "toast or applied", ui.toast.inner_text() if ui.toast.is_visible() else f"applied {mains}")
+            bool(reason) or mains, "a reason, or applied", reason or f"no reason shown; applied {mains}")
+    if reason:
+        f.check("the reason stays until tapped away", shown >= 4.9, "≥ 5 s", f"{shown:.1f} s")
     ui.dismiss_toast()
     if mains:
         tap(ui, backend, ui.radio("Mains eliminator", "Off"), lambda q: not q.measurement.channels[i].mains_eliminator)
@@ -709,7 +757,7 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
         f.near("onset latency vs Hamish's (ms)", statistics.median(lat), statistics.median(hl) * 1e3, 0, 0.35)
     tap(ui, backend, ui.radio("Latency", "Peak"), lambda q: q.processing.channels[i].latency_method == pb.LATENCY_METHOD_PEAK)
     for n in (2, 4, 8, 16, 1):
-        p = tap(ui, backend, ui.radio("Averaging", str(n)), lambda q: q.processing.averaging_sweeps == n)
+        p = tap(ui, backend, ui.radiogroup("Averaging").get_by_role("radio", name=re.compile(rf"^{n}")), lambda q: q.processing.averaging_sweeps == n)
         f.equal(f"averaging {n} applied", p.processing.averaging_sweeps, n)
 
     # Filtering: artefact removal, digital filter, rejecting clipped sweeps (shared by every channel).
