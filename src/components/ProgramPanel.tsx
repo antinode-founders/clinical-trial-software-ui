@@ -15,7 +15,7 @@ import {
   type AmplifierFilterShape, AmplitudeMethod, ArtefactBlankingSchema, ArtefactModelSubtractionSchema, ArtefactTemplateSubtractionSchema, Baseline, BandPassFilterSchema,
   BiphasicAsymmetricPulseSchema, BiphasicSymmetricPulseSchema, ElectricalOutput, FilterFamily, HannEnvelopeSchema, LatencyMethod,
   MonophasicPulseSchema, NoArtefactRemovalSchema, NoFilterSchema, NotchFilterSchema, ParkerArtefactModelSchema, Polarity,
-  ProgramSchema, RectangularEnvelopeSchema, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
+  ProgramSchema, RectangularEnvelopeSchema, TriggerMode, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
 } from "../gen/antinode/trial/v1/program_pb.js";
 import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle, WhyContext, type Act } from "./controls.js";
 import { useActivationFrom } from "../model/display.js";
@@ -260,6 +260,19 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
           </>}
 
           {tier === "stim" && sub.stim === "tim" && <>
+            <Segmented className="span2 full" label="Trigger" value={tim.triggerMode || TriggerMode.CONTINUOUS}
+              pick={(v) => act((d) => { d.stimulation!.timing!.triggerMode = v; })}
+              options={[
+                { value: TriggerMode.CONTINUOUS, label: "Continuous" },
+                { value: TriggerMode.ULTRASOUND_ON_PRESS, label: "Ultrasound", sub: "on press" },
+                { value: TriggerMode.BOTH_ON_PRESS, label: "Both", sub: "on press" },
+              ]} />
+            {tim.triggerMode > TriggerMode.CONTINUOUS && (
+              <p className="span2 full muted" style={{ margin: 0, fontSize: 12 }}>
+                {tim.triggerMode === TriggerMode.ULTRASOUND_ON_PRESS
+                  ? "Electrical every trial. Ultrasound only on the trial after a participant press."
+                  : "No trial until the participant presses: then one electrical and ultrasound pulse."}
+              </p>)}
             <Stepper className="span2" label="Repetition rate" value={fmt.hzFromPeriod(tim.repetitionPeriodUs)} unit="Hz"
               onDec={act((d) => { d.stimulation!.timing!.repetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs), tim.repetitionPeriodUs, -1); })}
               onInc={act((d) => { d.stimulation!.timing!.repetitionPeriodUs = stepList(periods(caps.repetitionPeriodsUs).filter((p) => p >= ranges.minRepetitionPeriodUs), tim.repetitionPeriodUs, 1); })} />
