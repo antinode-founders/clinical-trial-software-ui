@@ -489,7 +489,7 @@ def _run(ui: Ui, f: Findings, backend: Backend, hamish: Hamish, servers):
             f"CMAP < {before.measurement.channels[1].gain}, SNAP {before.measurement.channels[0].gain}",
             f"CMAP {p.measurement.channels[1].gain}, SNAP {p.measurement.channels[0].gain}")
     tap(ui, backend, ui.inc("Gain"), lambda q: q.measurement.channels[1].gain == before.measurement.channels[1].gain)
-    ui.tab("Windows").click()
+    ui.tab("Measures").click()
     p = tap(ui, backend, ui.inc("Window start"), lambda q: q.processing.channels[1].window_start_us != before.processing.channels[1].window_start_us)
     f.equal("CMAP window start +0.1 ms", p.processing.channels[1].window_start_us, before.processing.channels[1].window_start_us + 100)
     f.equal("SNAP window untouched", p.processing.channels[0].window_start_us, before.processing.channels[0].window_start_us)
@@ -570,7 +570,7 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
     ui.plot(plot).click()
     expect(ui.left.locator("h2")).to_contain_text(plot.split()[0])
     tabs = ui.left.get_by_role("tab").all_inner_texts()
-    f.equal("a processing step shows the measurement and processing views", tabs, ["Amplifier", "Digitiser", "Windows", "Measures", "Filtering"])
+    f.equal("a processing step shows the measurement and processing views", tabs, ["Amplifier", "Digitiser", "Filtering", "Measures"])
 
     # Display scale and DC off: on screen only.
     scale = ui.left.locator(".stepper output").first
@@ -653,7 +653,7 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
         lambda q: q.measurement.channels[i].low_pass_hz == lp0)
     shot(ui, f"{plot.split()[0].lower()}-amplifier", f)
 
-    # Digitiser: sweeps follow the sample rate, range and window.
+    # Digitiser (shared by every channel): sweeps follow the sample rate and window.
     ui.tab("Digitiser").click()
     dig0 = backend.applied().measurement.digitiser
     for hz in caps.sample_rates_hz:
@@ -675,10 +675,17 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
     tap(ui, backend, ui.dec("Before stimulus"), lambda q: q.measurement.digitiser.pre_stimulus_us == dig0.pre_stimulus_us)
     tap(ui, backend, ui.inc("After stimulus"), lambda q: q.measurement.digitiser.post_stimulus_us == dig0.post_stimulus_us + 5000)
     tap(ui, backend, ui.dec("After stimulus"), lambda q: q.measurement.digitiser.post_stimulus_us == dig0.post_stimulus_us)
-    # Clipping: ±0.2 V with ×10 000 gain puts the ~80 µV p-p ECAP at 0.8 V.
+    f.check("the Digitiser says it affects both channels", ui.left.get_by_text("These settings affect both").count() == 1,
+            "note", ui.left.get_by_text("These settings affect").all_inner_texts())
+    shot(ui, f"{plot.split()[0].lower()}-digitiser", f)
+
+    # Input range, per channel, under Amplifier. Clipping: ±0.2 V with ×10 000 gain puts the ~80 µV p-p ECAP at 0.8 V.
+    ui.tab("Amplifier").click()
+    ranges0 = [c.input_range_mv for c in backend.applied().measurement.channels]
     if ch == SNAP:
-        tap(ui, backend, ui.radiogroup("Input range").get_by_role("radio").nth(0), lambda q: q.measurement.digitiser.input_range_mv == min(caps.input_ranges_mv))
-        ui.tab("Amplifier").click()
+        p = tap(ui, backend, ui.radiogroup("Input range").get_by_role("radio").nth(0),
+                lambda q: q.measurement.channels[i].input_range_mv == min(caps.input_ranges_mv))
+        f.equal("input range: the other channel's is untouched", p.measurement.channels[1 - i].input_range_mv, ranges0[1 - i])
         while backend.applied().measurement.channels[i].gain < 10000 and ui.inc("Gain").is_enabled():
             g = backend.applied().measurement.channels[i].gain
             tap(ui, backend, ui.inc("Gain"), lambda q: q.measurement.channels[i].gain != g)
@@ -692,13 +699,56 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
         while backend.applied().measurement.channels[i].gain > g0:
             g = backend.applied().measurement.channels[i].gain
             tap(ui, backend, ui.dec("Gain"), lambda q: q.measurement.channels[i].gain != g)
-        ui.tab("Digitiser").click()
-    tap(ui, backend, ui.radiogroup("Input range").get_by_role("radio").nth(list(caps.input_ranges_mv).index(dig0.input_range_mv)),
-        lambda q: q.measurement.digitiser.input_range_mv == dig0.input_range_mv)
-    shot(ui, f"{plot.split()[0].lower()}-digitiser", f)
+    tap(ui, backend, ui.radiogroup("Input range").get_by_role("radio").nth(list(caps.input_ranges_mv).index(ranges0[i])),
+        lambda q: q.measurement.channels[i].input_range_mv == ranges0[i])
 
-    # Windows: a window past the response measures only noise.
-    ui.tab("Windows").click()
+    # Filtering, in the order it acts on the sweep: baseline, artefact removal, digital filter, averaging. All this
+    # channel's own.
+    ui.tab("Filtering").click()
+    other0 = backend.applied().processing.channels[1 - i]
+    p = tap(ui, backend, ui.radio("Baseline", "None"), lambda q: q.processing.channels[i].baseline == pb.BASELINE_NONE)
+    f.equal("baseline None applied", p.processing.channels[i].baseline, pb.BASELINE_NONE)
+    tap(ui, backend, ui.radio("Baseline", "Pre-stimulus"), lambda q: q.processing.channels[i].baseline == pb.BASELINE_PRE_STIMULUS)
+    for name, case in (("None", "no_artefact_removal"), ("Template", "template_subtraction"), ("Blanking", "blanking")):
+        ui.radio("Stimulus artefact", re.compile(f"^{name}")).click(force=True)
+        time.sleep(0.6)
+        got = backend.applied().processing.channels[i].WhichOneof("artefact")
+        refused = ui.toast.is_visible()
+        f.check(f"artefact {name}: applied, or refused with a reason", got == case or refused, case,
+                got if not refused else f"{got} · {ui.toast.inner_text()}")
+        ui.dismiss_toast()
+    if backend.applied().processing.channels[i].WhichOneof("artefact") == "blanking":
+        d0 = backend.applied().processing.channels[i].blanking.duration_us
+        p = tap(ui, backend, ui.inc("Blanking"), lambda q: q.processing.channels[i].blanking.duration_us == d0 + 100)
+        f.equal("blanking +0.1 ms", p.processing.channels[i].blanking.duration_us, d0 + 100)
+        tap(ui, backend, ui.dec("Blanking"), lambda q: q.processing.channels[i].blanking.duration_us == d0)
+    # Back to the default: the Parker artefact model, subtracted.
+    p = tap(ui, backend, ui.radio("Stimulus artefact", re.compile("^Model")),
+            lambda q: q.processing.channels[i].WhichOneof("artefact") == "model_subtraction")
+    f.equal("artefact model subtraction applied", p.processing.channels[i].WhichOneof("artefact"), "model_subtraction")
+    a0 = p.processing.channels[i].model_subtraction.parker.alpha_permille
+    p = tap(ui, backend, ui.inc("Alpha (α)"), lambda q: q.processing.channels[i].model_subtraction.parker.alpha_permille == a0 + 10)
+    f.equal("alpha +0.01", p.processing.channels[i].model_subtraction.parker.alpha_permille, a0 + 10)
+    tap(ui, backend, ui.dec("Alpha (α)"), lambda q: q.processing.channels[i].model_subtraction.parker.alpha_permille == a0)
+    for name, case in (("50 Hz notch", "notch"), ("Band-pass", "band_pass"), ("Off", "no_filter")):
+        ui.radio("Digital filter", name).click(force=True)
+        time.sleep(0.6)
+        got = backend.applied().processing.channels[i].WhichOneof("filter")
+        refused = ui.toast.is_visible()
+        f.check(f"digital filter {name}: applied, or refused with a reason", got == case or refused, case,
+                got if not refused else f"{got} · {ui.toast.inner_text()}")
+        ui.dismiss_toast()
+    for n in (2, 4, 8, 16):
+        p = tap(ui, backend, ui.inc("Averaging"), lambda q: q.processing.channels[i].averaging_sweeps == n)
+        f.equal(f"averaging {n} applied", p.processing.channels[i].averaging_sweeps, n)
+    while backend.applied().processing.channels[i].averaging_sweeps > 1:
+        n = backend.applied().processing.channels[i].averaging_sweeps
+        tap(ui, backend, ui.dec("Averaging"), lambda q: q.processing.channels[i].averaging_sweeps != n)
+    f.equal("filtering: the other channel's processing is untouched", backend.applied().processing.channels[1 - i], other0)
+    shot(ui, f"{plot.split()[0].lower()}-filtering", f)
+
+    # Measures: a window past the response measures only noise.
+    ui.tab("Measures").click()
     w0 = backend.applied().processing.channels[i]
     p = tap(ui, backend, ui.inc("Window end"), lambda q: q.processing.channels[i].window_end_us == w0.window_end_us + 100)
     f.equal("window end +0.1 ms", p.processing.channels[i].window_end_us, w0.window_end_us + 100)
@@ -732,12 +782,8 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
         tap(ui, backend, ui.dec("Window end"), lambda q: q.processing.channels[i].window_end_us != cur.window_end_us, 4)
     p = backend.applied().processing.channels[i]
     f.equal("window restored", (p.window_start_us, p.window_end_us), (w0.window_start_us, w0.window_end_us))
-    p = tap(ui, backend, ui.radio("Baseline", "None"), lambda q: q.processing.channels[i].baseline == pb.BASELINE_NONE)
-    f.equal("baseline None applied", p.processing.channels[i].baseline, pb.BASELINE_NONE)
-    tap(ui, backend, ui.radio("Baseline", "Pre-stimulus"), lambda q: q.processing.channels[i].baseline == pb.BASELINE_PRE_STIMULUS)
 
-    # Measures: baseline-to-peak of a symmetric response is half its peak-to-peak; area and RMS change the unit.
-    ui.tab("Measures").click()
+    # Amplitude: baseline-to-peak of a symmetric response is half its peak-to-peak; area and RMS change the unit.
     pp = amp(settle(rec, 1))
     p = tap(ui, backend, ui.radio("Amplitude", "Baseline-to-peak"), lambda q: q.processing.channels[i].amplitude_method == pb.AMPLITUDE_METHOD_BASELINE_TO_PEAK)
     btp = amp(settle(rec, 2))
@@ -756,37 +802,11 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
     if lat and hl:
         f.near("onset latency vs Hamish's (ms)", statistics.median(lat), statistics.median(hl) * 1e3, 0, 0.35)
     tap(ui, backend, ui.radio("Latency", "Peak"), lambda q: q.processing.channels[i].latency_method == pb.LATENCY_METHOD_PEAK)
-    for n in (2, 4, 8, 16, 1):
-        p = tap(ui, backend, ui.radiogroup("Averaging").get_by_role("radio", name=re.compile(rf"^{n}")), lambda q: q.processing.averaging_sweeps == n)
-        f.equal(f"averaging {n} applied", p.processing.averaging_sweeps, n)
-
-    # Filtering: artefact removal, digital filter, rejecting clipped sweeps (shared by every channel).
-    ui.tab("Filtering").click()
-    for name, case in (("None", "no_artefact_removal"), ("Template", "template_subtraction"), ("Blanking", "blanking")):
-        ui.radio("Stimulus artefact", re.compile(f"^{name}")).click(force=True)
-        time.sleep(0.6)
-        got = backend.applied().processing.WhichOneof("artefact")
-        refused = ui.toast.is_visible()
-        f.check(f"artefact {name}: applied, or refused with a reason", got == case or refused, case,
-                got if not refused else f"{got} · {ui.toast.inner_text()}")
-        ui.dismiss_toast()
-    if backend.applied().processing.WhichOneof("artefact") == "blanking":
-        d0 = backend.applied().processing.blanking.duration_us
-        p = tap(ui, backend, ui.inc("Blanking"), lambda q: q.processing.blanking.duration_us == d0 + 100)
-        f.equal("blanking +0.1 ms", p.processing.blanking.duration_us, d0 + 100)
-        tap(ui, backend, ui.dec("Blanking"), lambda q: q.processing.blanking.duration_us == d0)
-    for name, case in (("50 Hz notch", "notch"), ("Band-pass", "band_pass"), ("Off", "no_filter")):
-        ui.radio("Digital filter", name).click(force=True)
-        time.sleep(0.6)
-        got = backend.applied().processing.WhichOneof("filter")
-        refused = ui.toast.is_visible()
-        f.check(f"digital filter {name}: applied, or refused with a reason", got == case or refused, case,
-                got if not refused else f"{got} · {ui.toast.inner_text()}")
-        ui.dismiss_toast()
     for name, want in (("No", False), ("Yes", True)):
-        p = tap(ui, backend, ui.radio("Reject clipped sweeps", name), lambda q: q.processing.reject_clipped_sweeps == want)
-        f.equal(f"reject clipped {name}", p.processing.reject_clipped_sweeps, want)
-    shot(ui, f"{plot.split()[0].lower()}-filtering", f)
+        p = tap(ui, backend, ui.radio("Reject clipped sweeps", name), lambda q: q.processing.channels[i].reject_clipped_sweeps == want)
+        f.equal(f"reject clipped {name}", p.processing.channels[i].reject_clipped_sweeps, want)
+    shot(ui, f"{plot.split()[0].lower()}-measures", f)
+
     ui.close_settings()
 
 
