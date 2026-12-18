@@ -24,9 +24,10 @@ type Tier = "stim" | "meas" | "proc" | "ranges";
 const TIERS: { id: Tier; n: string; name: string; subs: { id: string; name: string }[] }[] = [
   { id: "stim", n: "1", name: "Stimulation", subs: [{ id: "us", name: "Ultrasound" }, { id: "el", name: "Electrical" }, { id: "tim", name: "Timing" }] },
   { id: "meas", n: "2", name: "Measurement", subs: [{ id: "amp", name: "Amplifier" }, { id: "dig", name: "Digitiser" }] },
-  { id: "proc", n: "3", name: "Processing", subs: [{ id: "filt", name: "Filtering" }, { id: "win", name: "Windows" }, { id: "meas", name: "Measures" }] },
+  { id: "proc", n: "3", name: "Processing", subs: [{ id: "filt", name: "Filtering" }, { id: "meas", name: "Measures" }] },
   { id: "ranges", n: "4", name: "Limits", subs: [{ id: "ops", name: "Operating ranges" }, { id: "safety", name: "Safety limits" }] },
 ];
+const AVERAGING = [1, 2, 4, 8, 16];
 const US = "var(--series-1)";
 const ST = "var(--series-2)";
 
@@ -45,7 +46,7 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
   const first = initialTier ?? shown[0].id;
   const [tier, setTier] = useState<Tier>(first);
   const [sub, setSub] = useState<Record<Tier, string>>(() => ({
-    stim: "us", meas: "amp", proc: "win", ranges: "ops", ...(initialSub ? { [first]: initialSub } : {}),
+    stim: "us", meas: "amp", proc: "meas", ranges: "ops", ...(initialSub ? { [first]: initialSub } : {}),
   }));
   // The channel of the plot tapped: its settings are always that channel's, so there is no channel to choose.
   const channel = initialChannel;
@@ -462,30 +463,25 @@ function MeasurementControls({ draft, act, channel, view }: TierProps) {
 function ProcessingControls({ draft, act, channel, view }: TierProps) {
   const ch = draft.processing!.channels[channel];
   const edit = (f: (c: typeof ch) => void) => act((d) => f(d.processing!.channels[channel]));
-  if (view === "win") return <>
+  // Measures: the window (the shaded band on the plot) they read, then how they reduce it to one value per trial.
+  if (view === "meas") return <>
     <Stepper label="Window start" value={fmt.ms(ch.windowStartUs)} unit="ms" canDec={ch.windowStartUs > 0}
       onDec={act((d) => { d.processing!.channels[channel].windowStartUs = Math.max(0, ch.windowStartUs - 100); })}
       onInc={act((d) => { d.processing!.channels[channel].windowStartUs = Math.min(ch.windowEndUs - 100, ch.windowStartUs + 100); })} />
     <Stepper label="Window end" value={fmt.ms(ch.windowEndUs)} unit="ms"
       onDec={act((d) => { d.processing!.channels[channel].windowEndUs = Math.max(ch.windowStartUs + 100, ch.windowEndUs - 100); })}
       onInc={act((d) => { d.processing!.channels[channel].windowEndUs = ch.windowEndUs + 100; })} />
-    <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>The shaded band on each response plot is its measurement window.</p>
-  </>;
-  if (view === "meas") return <>
     <Segmented className="span2" label="Amplitude" columns={2} value={ch.amplitudeMethod}
       pick={(v) => act((d) => { d.processing!.channels[channel].amplitudeMethod = v; })}
       options={[{ value: AmplitudeMethod.PEAK_TO_PEAK, label: "Peak-to-peak" }, { value: AmplitudeMethod.BASELINE_TO_PEAK, label: "Baseline-to-peak" },
         { value: AmplitudeMethod.AREA, label: "Area" }, { value: AmplitudeMethod.RMS, label: "RMS" }]} />
     <Segmented className="span2" label="Latency" value={ch.latencyMethod} pick={(v) => act((d) => { d.processing!.channels[channel].latencyMethod = v; })}
       options={[{ value: LatencyMethod.ONSET, label: "Onset" }, { value: LatencyMethod.PEAK, label: "Peak" }]} />
-    <Segmented className="span2" label="Averaging" value={ch.averagingSweeps}
-      pick={(v) => edit((c) => { c.averagingSweeps = v; })}
-      options={[1, 2, 4, 8, 16].map((n) => ({ value: n, label: String(n), sub: n === 1 ? "sweep" : "sweeps" }))} />
     <Segmented className="span2" label="Reject clipped sweeps" value={ch.rejectClippedSweeps}
       pick={(v) => edit((c) => { c.rejectClippedSweeps = v; })}
       options={[{ value: true, label: "Yes" }, { value: false, label: "No" }]} />
   </>;
-  // Filtering's steps in the order they act on the sweep: baseline, artefact removal, filter.
+  // Filtering's steps in the order they act on the sweep: baseline, artefact removal, filter, averaging.
   return <>
     <Segmented className="span2" label="Baseline" value={ch.baseline} pick={(v) => edit((c) => { c.baseline = v; })}
       options={[{ value: Baseline.PRE_STIMULUS, label: "Pre-stimulus" }, { value: Baseline.NONE, label: "None" }]} />
@@ -533,10 +529,11 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
           : { case: "noFilter", value: create(NoFilterSchema) };
       })}
       options={[{ value: "noFilter", label: "Off" }, { value: "notch", label: "50 Hz notch" }, { value: "bandPass", label: "Band-pass" }]} />
-    {ch.artefact.case === "modelSubtraction" && <p className="span2 muted" style={{ margin: 0, fontSize: 12, alignSelf: "center" }}>
-      The artefact is fitted from the stimulus’s last edge, inside the fit window, and subtracted. The plot shows the
-      result; grey where it is not defined.
-    </p>}
+    {/* A stepper, so it shares the filter's row and the view fits the rig's screen without scrolling. */}
+    <Stepper label="Averaging" value={String(ch.averagingSweeps)} unit={ch.averagingSweeps === 1 ? "sweep" : "sweeps"}
+      canDec={ch.averagingSweeps > AVERAGING[0]} canInc={ch.averagingSweeps < AVERAGING[AVERAGING.length - 1]}
+      onDec={edit((c) => { c.averagingSweeps = stepList(AVERAGING, ch.averagingSweeps, -1); })}
+      onInc={edit((c) => { c.averagingSweeps = stepList(AVERAGING, ch.averagingSweeps, 1); })} />
   </>;
 }
 
