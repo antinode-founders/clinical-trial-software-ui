@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   ElectricalOutput, ProgramSchema, UltrasoundOutput, type Program,
 } from "../gen/antinode/trial/v1/program_pb.js";
-import { changedTiers, edited, fmt, stepList, stepRange } from "./program.js";
+import { changedTiers, draftAfterApply, edited, fmt, same, stepList, stepRange } from "./program.js";
 import { envelopeAt, segments, waveform } from "./waveform.js";
 
 const base = (): Program =>
@@ -20,6 +20,20 @@ const base = (): Program =>
   });
 
 describe("program editing", () => {
+  it("keeps a tap made while an apply was in flight, else takes the applied program", () => {
+    const sent = edited(base(), (d) => { d.stimulation!.electrical!.pulseWidthUs = 210; });
+    const applied = edited(sent, (d) => { d.revision = 4n; });
+    // Nothing tapped during the call: the draft becomes the applied program, revision and all.
+    const after = draftAfterApply(sent, sent, applied);
+    expect(same(after, applied)).toBe(true);
+    expect(after).not.toBe(applied);
+    // A second tap during the call: it stays, to be applied next.
+    const newer = edited(sent, (d) => { d.stimulation!.electrical!.pulseWidthUs = 220; });
+    expect(draftAfterApply(newer, sent, applied)).toBe(newer);
+    // No draft yet: the applied program.
+    expect(same(draftAfterApply(undefined, sent, applied), applied)).toBe(true);
+  });
+
   it("edits a copy and leaves the original alone", () => {
     const p = base();
     const q = edited(p, (d) => { d.stimulation!.electrical!.amplitudeUa = 6_100; });

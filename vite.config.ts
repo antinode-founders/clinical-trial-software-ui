@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 // The backend (rig or simulator) listens on BACKEND_URL. In development the dev
@@ -10,5 +10,6 @@ export default defineConfig({
   server: {
     proxy: { "/antinode.trial.v1.": { target: backend, changeOrigin: true } },
   },
-  test: { environment: "node" },
+  // e2e/ is the hardware-in-the-loop test (pytest); its .venv holds Playwright's own spec templates.
+  test: { environment: "node", exclude: [...configDefaults.exclude, "e2e/**"] },
 });

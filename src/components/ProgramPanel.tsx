@@ -17,7 +17,7 @@ import {
   ProgramSchema, RectangularEnvelopeSchema, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
 } from "../gen/antinode/trial/v1/program_pb.js";
 import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle, WhyContext, type Act } from "./controls.js";
-import { changedTiers, copy, edited, fittedTransducer, fmt, same, stepList, stepRange } from "../model/program.js";
+import { changedTiers, copy, draftAfterApply, edited, fittedTransducer, fmt, same, stepList, stepRange } from "../model/program.js";
 import { waveform } from "../model/waveform.js";
 
 type Tier = "stim" | "meas" | "proc" | "ranges";
@@ -65,51 +65,73 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
   }, [applied]);
 
   const pending = useMemo(() => (draft && applied ? changedTiers(applied, draft) : []), [draft, applied]);
+  // The draft on screen now, for answers that come back after the operator has changed it again.
+  const latest = useRef<Program>(undefined);
+  latest.current = draft;
 
-  // Ask the backend about every draft: violations, exposure, or why it is invalid.
+  // Ask the backend about every draft: violations, exposure, or why it is invalid. An answer about a draft that
+  // has since changed is dropped: the newer draft gets its own.
   useEffect(() => {
     if (!draft) return;
     const t = setTimeout(async () => {
       try {
         const r = await api.program.validateProgram({ sessionId: session?.sessionId ?? "", program: draft });
-        setCheck({ violations: r.violations, exposure: r.exposure });
+        if (latest.current === draft) setCheck({ violations: r.violations, exposure: r.exposure });
       } catch (e) {
-        setCheck({ violations: [], error: ConnectError.from(e).rawMessage });
+        if (latest.current === draft) setCheck({ violations: [], error: ConnectError.from(e).rawMessage });
       }
     }, 120);
     return () => clearTimeout(t);
   }, [draft, session?.sessionId]);
 
+  // One apply at a time. Taps made while it is in flight change the draft, which is kept when the call returns
+  // and applied next, on top of the revision the backend has just made (draftAfterApply).
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  // A draft the backend answered "changed elsewhere" for is not sent again by itself: the whole program would
+  // overwrite the other change. The operator's next change sends it, on top of the latest revision.
+  const stale = useRef<Program>(undefined);
+
   const apply = async () => {
-    if (!draft || !applied || !session) return;
+    if (inFlight.current || !draft || !applied || !session) return;
+    const sent = draft;
+    inFlight.current = true;
+    setBusy(true);
     setMessage("");
     try {
-      const r = await api.program.applyProgram({ sessionId: session.sessionId, program: draft, baseRevision: applied.revision });
+      const r = await api.program.applyProgram({ sessionId: session.sessionId, program: sent, baseRevision: applied.revision });
       if (r.result.case === "applied") {
-        rig.setApplied(r.result.value.program!, r.result.value.exposure);
-        setDraft(copy(r.result.value.program!));
-      } else if (r.result.case === "refused") {
-        setCheck({ violations: r.result.value.violations, exposure: check.exposure });
+        const program = r.result.value.program!;
+        rig.setApplied(program, r.result.value.exposure);
+        setDraft((current) => draftAfterApply(current, sent, program));
+      } else if (r.result.case === "refused" && latest.current === sent) {
+        const violations = r.result.value.violations;
+        setCheck((c) => ({ violations, exposure: c.exposure }));
       }
     } catch (e) {
       const err = ConnectError.from(e);
       if (err.code === Code.Aborted) {
+        stale.current = sent;
         setMessage("The program changed elsewhere. Showing the latest; your edits are kept.");
         await rig.refreshProgram();
       } else {
         setMessage(err.rawMessage);
       }
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
   };
 
   // Every valid change is applied as it is made (user, 2026-12-15): there is no Apply, Revert or Live switch.
   const valid = !check.error && check.violations.length === 0;
   useEffect(() => {
-    if (!valid || pending.length === 0 || !control.held) return;
+    if (busy || !valid || pending.length === 0 || !control.held || !draft) return;
+    if (stale.current && same(draft, stale.current)) return;
     const t = setTimeout(() => void apply(), 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valid, pending.length, draft, control.held]);
+  }, [busy, valid, pending.length, draft, applied, control.held]);
 
   if (!draft || !caps) return <section style={{ flex: "1 1 0" }}>Loading program…</section>;
 

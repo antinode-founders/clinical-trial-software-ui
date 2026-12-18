@@ -17,6 +17,14 @@ export const transducerSummary = (t: Transducer): string =>
 export const copy = (p: Program): Program => clone(ProgramSchema, p);
 export const same = (a: Program, b: Program): boolean => equals(ProgramSchema, a, b);
 
+/**
+ * The draft to show once an apply returns: the program the backend applied, unless the operator changed the
+ * draft while the call was in flight; then their newer draft stays, to be applied next. Taking the applied
+ * program regardless lost every tap made during the call (rig, 2026-12-18: 3 of 3 quick second taps).
+ */
+export const draftAfterApply = (current: Program | undefined, sent: Program, appliedProgram: Program): Program =>
+  current && !same(current, sent) ? current : copy(appliedProgram);
+
 /** Returns a changed copy; `edit` mutates the copy, never the original. */
 export function edited(p: Program, edit: (draft: Program) => void): Program {
   const next = copy(p);
