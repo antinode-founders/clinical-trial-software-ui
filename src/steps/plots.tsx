@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLive } from "../api/live.js";
 import { useRig } from "../api/rig.js";
 import type { Sweep, TrialRecord } from "../gen/antinode/trial/v1/data_pb.js";
-import { useDcOff, useScale, uv } from "../model/display.js";
+import { useActivationFrom, useDcOff, useScale, uv } from "../model/display.js";
 import { fmt } from "../model/program.js";
 import { segments } from "../model/waveform.js";
 import { isSelected, useWorkflow, type Selection } from "../workflow/context.js";
@@ -246,10 +246,11 @@ export function RollingTile({ title, label, values, lo, hi, unit, color, sel, re
 
 /** Response amplitude against stimulus current, one point per trial: the activation curve. */
 export function ActivationTile({ channelId, trials, style }: { channelId: string; trials: TrialRecord[]; style?: React.CSSProperties }) {
-  const { program } = useRig();
+  const { program, session } = useRig();
+  const [from] = useActivationFrom(session?.sessionId ?? "", channelId);
   const ch = program?.measurement?.channels.find((c) => c.channelId === channelId);
   const [, kind] = (ch?.label ?? channelId).split(" · ");
-  const points = trials.flatMap((t) => {
+  const points = trials.filter((t) => Number(t.trialNumber) > from).flatMap((t) => {
     const m = t.measures.find((x) => x.channelId === channelId && !x.rejected);
     return m && t.stimulusCurrentUa !== undefined ? [{ x: t.stimulusCurrentUa / 1000, y: m.amplitude, unit: m.amplitudeUnit }] : [];
   });
@@ -258,8 +259,8 @@ export function ActivationTile({ channelId, trials, style }: { channelId: string
   const top = ys.max;
   const unit = points[0]?.unit ?? "";
   return (
-    <Tile label={`${kind ?? channelId} activation curve`} title={`${kind ?? channelId} activation curve`}
-      readout={<span className="muted">{points.length} trials</span>} style={style}>
+    <Tile sel={{ kind: "channel", channelId, plot: "activation" }} label={`${kind ?? channelId} activation curve`} title={`${kind ?? channelId} activation curve`}
+      readout={<span className="muted">{points.length} {points.length === 1 ? "trial" : "trials"}</span>} style={style}>
       <PlotBox draw={(w, h) => {
         const xa: Axis = { min: 0, max: maxMa, ticks: niceTicks(0, maxMa, 4), unit: "mA" };
         const ya: Axis = { min: 0, max: top, ticks: ys.ticks, unit };

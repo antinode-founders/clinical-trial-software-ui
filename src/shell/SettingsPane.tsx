@@ -13,7 +13,7 @@ import { SCALES_UV, useDcOff, useScale, uv } from "../model/display.js";
 import { fmt } from "../model/program.js";
 import { ProgramPanel } from "../components/ProgramPanel.js";
 import { useWorkflow, type Selection } from "../workflow/context.js";
-import { channelsInUse, currentSub, SUBS, TOPS } from "../workflow/model.js";
+import { channelsInUse, SUBS, TOPS } from "../workflow/model.js";
 import { integrity } from "./StatusFooter.js";
 import { BackConfirm } from "./WorkflowPane.js";
 
@@ -27,13 +27,12 @@ export function SettingsPane({ selection }: { selection: Selection }) {
     case "channel": {
       const i = Math.max(0, channels.findIndex((c) => c.channelId === selection.channelId));
       const ch = channels[i];
-      const sub = currentSub(w.progress)?.id;
-      const proc = sub === "snapProc" || sub === "cmapProc";
       title = ch ? ch.label.split(" · ").slice(0, 2).join(" · ") : selection.channelId;
       body = <>
         <DisplaySettings channelId={selection.channelId} />
-        <ProgramPanel key={`${selection.channelId}.${proc}`} tiers={proc ? ["meas", "proc"] : ["meas"]}
-          initialTier={proc ? "proc" : "meas"} initialChannel={i} />
+        {/* Every view of the channel's settings, opening at Measures: its window and how it is measured, beside the
+            plots tapped to get here (user, 2026-12-18). */}
+        <ProgramPanel key={selection.channelId} tiers={["meas", "proc"]} initialTier="proc" initialSub="meas" initialChannel={i} />
       </>;
       break;
     }

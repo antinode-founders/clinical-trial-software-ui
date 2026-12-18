@@ -482,6 +482,7 @@ def _run(ui: Ui, f: Findings, backend: Backend, hamish: Hamish, servers):
     ui.expect_step("CMAP processing settings")
     ui.plot("CMAP plot").click()
     expect(ui.left.locator("h2")).to_contain_text("CMAP")
+    ui.tab("Amplifier").click()   # a plot opens its channel's settings at Measures
     before = backend.applied()
     p = tap(ui, backend, ui.dec("Gain"), lambda q: q.measurement.channels[1].gain != before.measurement.channels[1].gain)
     f.check("CMAP gain − changes the CMAP channel only",
@@ -571,6 +572,7 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
     expect(ui.left.locator("h2")).to_contain_text(plot.split()[0])
     tabs = ui.left.get_by_role("tab").all_inner_texts()
     f.equal("a processing step shows the measurement and processing views", tabs, ["Amplifier", "Digitiser", "Filtering", "Measures"])
+    f.equal("the time-domain plot opens Measures", ui.left.get_by_role("tab", selected=True).inner_text(), "Measures")
 
     # Display scale and DC off: on screen only.
     scale = ui.left.locator(".stepper output").first
@@ -806,7 +808,15 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
         p = tap(ui, backend, ui.radio("Reject clipped sweeps", name), lambda q: q.processing.channels[i].reject_clipped_sweeps == want)
         f.equal(f"reject clipped {name}", p.processing.channels[i].reject_clipped_sweeps, want)
     shot(ui, f"{plot.split()[0].lower()}-measures", f)
+    ui.close_settings()
 
+    # The activation plot opens Measures too, where Clear starts it again from the next trial (display only).
+    act = ui.plot(f"{plot.split()[0]} activation curve")
+    act.click()
+    f.equal("the activation plot opens Measures", ui.left.get_by_role("tab", selected=True).inner_text(), "Measures")
+    ui.button("Clear activation plot").click()
+    shown = int(act.locator(".mono").first.inner_text().split()[0])
+    f.check("Clear empties the activation plot", shown <= 2, "≤ 2 trials (one may land meanwhile)", shown)
     ui.close_settings()
 
 

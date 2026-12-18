@@ -6,7 +6,7 @@ import { advance, goBack, START, type Outcome, type Progress } from "./model.js"
 
 /** What replaces the workflow in the left pane: a plot's, the stimulation's or a status section's settings and details. */
 export type Selection =
-  | { kind: "channel"; channelId: string }
+  | { kind: "channel"; channelId: string; plot?: "activation" }  // `plot`: which of the channel's plots was tapped
   | { kind: "stim"; which: "us" | "el" }
   | { kind: "energy" }
   | { kind: "integrity" }

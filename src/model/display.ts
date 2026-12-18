@@ -37,3 +37,6 @@ export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
 export const defaultScale = (channelId: string) => (channelId.startsWith("cmap") ? 5_000 : channelId.startsWith("snap") ? 20 : 100);
 export const useScale = (channelId: string) => useStored(`response.scale.${channelId}`, defaultScale(channelId));
 export const useDcOff = (channelId: string) => useStored(`response.dcoff.${channelId}`, false);
+/** The activation curve shows the trials after this trial number; clearing it moves it to the latest trial. Display
+ * only: the trials stay recorded. Per session and channel. */
+export const useActivationFrom = (sessionId: string, channelId: string) => useStored(`activation.from.${sessionId}.${channelId}`, 0);

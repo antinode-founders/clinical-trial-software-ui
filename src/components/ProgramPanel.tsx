@@ -8,6 +8,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../api/client.js";
+import { useLive } from "../api/live.js";
 import { useRig } from "../api/rig.js";
 import type { LimitViolation } from "../gen/antinode/trial/v1/common_pb.js";
 import {
@@ -17,6 +18,7 @@ import {
   ProgramSchema, RectangularEnvelopeSchema, TukeyEnvelopeSchema, UltrasoundOutput, type ExposureMetrics, type Program,
 } from "../gen/antinode/trial/v1/program_pb.js";
 import { Icon, ICONS, Segmented, ShapeIcon, SHAPES, Stepper, Tabs, Toggle, WhyContext, type Act } from "./controls.js";
+import { useActivationFrom } from "../model/display.js";
 import { changedTiers, copy, edited, fittedTransducer, fmt, same, stepList, stepRange } from "../model/program.js";
 import { waveform } from "../model/waveform.js";
 
@@ -461,7 +463,11 @@ function MeasurementControls({ draft, act, channel, view }: TierProps) {
 }
 
 function ProcessingControls({ draft, act, channel, view }: TierProps) {
+  const { session } = useRig();
+  const { trials } = useLive();
   const ch = draft.processing!.channels[channel];
+  const [activationFrom, setActivationFrom] = useActivationFrom(session?.sessionId ?? "", ch.channelId);
+  const latest = Number(trials[trials.length - 1]?.trialNumber ?? 0n);
   const edit = (f: (c: typeof ch) => void) => act((d) => f(d.processing!.channels[channel]));
   // Measures: the window (the shaded band on the plot) they read, then how they reduce it to one value per trial.
   if (view === "meas") return <>
@@ -480,6 +486,11 @@ function ProcessingControls({ draft, act, channel, view }: TierProps) {
     <Segmented className="span2" label="Reject clipped sweeps" value={ch.rejectClippedSweeps}
       pick={(v) => edit((c) => { c.rejectClippedSweeps = v; })}
       options={[{ value: true, label: "Yes" }, { value: false, label: "No" }]} />
+    {/* Display only: the activation curve starts again from the next trial; every trial stays recorded. */}
+    <div className="stepctl" style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+      <button type="button" className="btn" style={{ height: 48 }} disabled={latest <= activationFrom}
+        onClick={() => setActivationFrom(latest)}>Clear activation plot</button>
+    </div>
   </>;
   // Filtering's steps in the order they act on the sweep: baseline, artefact removal, filter, averaging.
   return <>
