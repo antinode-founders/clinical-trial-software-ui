@@ -27,8 +27,6 @@ const TIERS: { id: Tier; n: string; name: string; subs: { id: string; name: stri
   { id: "proc", n: "3", name: "Processing", subs: [{ id: "win", name: "Windows" }, { id: "meas", name: "Measures" }, { id: "filt", name: "Filtering" }] },
   { id: "ranges", n: "4", name: "Limits", subs: [{ id: "ops", name: "Operating ranges" }, { id: "safety", name: "Safety limits" }] },
 ];
-// The one view whose settings every channel shares: one DAQ task records them all, on one sample clock and trigger.
-const SHARED = new Set(["meas.dig"]);
 const US = "var(--series-1)";
 const ST = "var(--series-2)";
 
@@ -138,30 +136,13 @@ export function ProgramPanel({ tiers: only, initialTier, initialSub, initialChan
 
       {tier === "stim" && <WaveformPreview wave={wave} />}
 
-      {/* Every view of the tiers shown, in one row. In a channel's pane, two groups: the views that are that
-          channel's alone, and the one that every channel shares (user, 2026-12-18). */}
-      {(() => {
-        const views = shown.flatMap((t) => t.subs.map((s) => ({ id: `${t.id}.${s.id}`, name: s.name })));
-        const value = `${tier}.${sub[tier]}`;
-        const pick = (v: string) => {
+      {/* Every view of the tiers shown, in one row. */}
+      <Tabs label="Settings" variant="subtabs" tabs={shown.flatMap((t) => t.subs.map((s) => ({ id: `${t.id}.${s.id}`, name: s.name })))}
+        value={`${tier}.${sub[tier]}`} onChange={(v) => {
           const [t, s] = v.split(".") as [Tier, string];
           setTier(t);
           setSub({ ...sub, [t]: s });
-        };
-        if (!shown.some((t) => t.id === "meas")) return <Tabs label="Settings" variant="subtabs" tabs={views} value={value} onChange={pick} />;
-        const names = channelNames(draft);
-        const groups = [
-          { label: `${names[channel] ?? "This channel"} settings only`, tabs: views.filter((v) => !SHARED.has(v.id)) },
-          { label: `Settings affecting ${names.length === 2 ? `both ${names[0]} and ${names[1]}` : "every channel"}`,
-            tabs: views.filter((v) => SHARED.has(v.id)) },
-        ];
-        return <div className="tabgroups">
-          {groups.map((g) => <div key={g.label} className="tabgroup">
-            <span className="eyebrow">{g.label}</span>
-            <Tabs label={g.label} variant="subtabs" tabs={g.tabs} value={value} onChange={pick} />
-          </div>)}
-        </div>;
-      })()}
+        }} />
 
       <div style={{ flex: "1 1 0", minHeight: 0, padding: "4px 2px 0" }}>
         <div className="controls">
@@ -428,9 +409,10 @@ interface TierProps {
   view: string;
 }
 
-/** Each channel's short name, from its label ("Ch1 · SNAP · digit V" → "SNAP"). */
-function channelNames(draft: Program): string[] {
-  return (draft.measurement?.channels ?? []).map((c) => c.label.split(" · ")[1] ?? c.channelId);
+/** "both SNAP and CMAP", from the channels' labels ("Ch1 · SNAP · digit V"). */
+function sharedBy(draft: Program): string {
+  const names = (draft.measurement?.channels ?? []).map((c) => c.label.split(" · ")[1] ?? c.channelId);
+  return names.length === 2 ? `both ${names[0]} and ${names[1]}` : "all";
 }
 
 function MeasurementControls({ draft, act, channel, view }: TierProps) {
@@ -471,9 +453,9 @@ function MeasurementControls({ draft, act, channel, view }: TierProps) {
     <Stepper label="After stimulus" value={fmt.ms(dig.postStimulusUs)} unit="ms"
       onDec={act((d) => { d.measurement!.digitiser!.postStimulusUs = Math.max(5_000, dig.postStimulusUs - 5000); })}
       onInc={act((d) => { d.measurement!.digitiser!.postStimulusUs = Math.min(100_000, dig.postStimulusUs + 5000); })} />
-    <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>
-      Every channel is recorded by one DAQ task, on one sample clock and one trigger, so these are shared.
-    </p>
+    {/* The only settings shared by every channel: one DAQ task records them all, on one sample clock and trigger
+        (user, 2026-12-18: say so here, not in the tab row). */}
+    <p className="span2 muted" style={{ margin: 0, fontSize: 12 }}>These settings affect {sharedBy(draft)} channels.</p>
   </>;
 }
 
