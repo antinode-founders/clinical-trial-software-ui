@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -16,6 +17,8 @@ from playwright.sync_api import sync_playwright
 E2E = Path(__file__).resolve().parent
 ROOT = E2E.parent
 sys.path.insert(0, str(E2E))
+for stream in (sys.stdout, sys.stderr):   # the log is UTF-8 (µ, ≥, ·), whatever the Windows code page
+    stream.reconfigure(encoding="utf-8", errors="replace")
 
 from harness.backend import Backend  # noqa: E402
 from harness.findings import Findings  # noqa: E402
@@ -53,9 +56,13 @@ def servers():
     if not _open(BACKEND_PORT):
         exe = ROOT / "backend" / ".venv" / ("Scripts/antinode-trial-rig.exe" if WIN else "bin/antinode-trial-rig")
         log = RESULTS / "rig.log"
+        # Its own process group, so Ctrl+Break reaches it alone and it shuts down properly (outputs off, DS5
+        # disabled, links closed): killed outright, it left the DS5 latched in "output offset" (rig 2026-12-18).
         p = subprocess.Popen([str(exe), "--port", str(BACKEND_PORT), "--data-dir", str(SESSIONS_DIR),
                               "--allow-origin", f"http://127.0.0.1:{UI_PORT}"],
-                             cwd=ROOT / "backend", stdout=log.open("w"), stderr=subprocess.STDOUT)
+                             cwd=ROOT / "backend", stdout=log.open("w"), stderr=subprocess.STDOUT,
+                             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WIN else 0)
+        p.graceful = True  # type: ignore[attr-defined]
         started.append(p)
         _wait(BACKEND_PORT, p, log, 120)
     else:
@@ -70,6 +77,13 @@ def servers():
         _wait(UI_PORT, p, log, 120)
     yield {"backend": f"http://127.0.0.1:{BACKEND_PORT}", "ui": f"http://127.0.0.1:{UI_PORT}", "sessions": SESSIONS_DIR}
     for p in reversed(started):
+        if getattr(p, "graceful", False):
+            p.send_signal(signal.CTRL_BREAK_EVENT if WIN else signal.SIGINT)
+            try:
+                p.wait(timeout=20)
+                continue
+            except subprocess.TimeoutExpired:
+                print(f"backend did not stop in 20 s after {'Ctrl+Break' if WIN else 'SIGINT'}: killing it")
         if WIN:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
         else:
@@ -97,6 +111,30 @@ def findings():
     print(f"\nfindings: {RESULTS / 'findings.md'} · {len(f.failed)} failed")
 
 
+CHANGES = ("ApplyProgram", "StartStimulation", "StopStimulation", "UpdateSession", "CreateSession", "EndSession",
+           "ConfirmCheck", "AcknowledgeAlert")
+
+
+def _log_api(log: list, r) -> None:
+    """Every refusal or error the UI gets back from a call that changes something, as (time, call, text)."""
+    name = r.url.rsplit("/", 1)[-1]
+    if name not in CHANGES:
+        return
+    try:
+        if r.status != 200:
+            log.append((time.time(), name, f"HTTP {r.status}: {r.text()[:300]}"))
+        elif name == "ApplyProgram":
+            from antinode.trial.v1 import control_pb2
+            resp = control_pb2.ApplyProgramResponse.FromString(r.body())
+            if resp.WhichOneof("result") == "refused":
+                log.append((time.time(), name, "refused: " + "; ".join(v.description for v in resp.refused.violations)))
+    except Exception as e:  # noqa: BLE001 - a body that went with the page
+        log.append((time.time(), name, f"(not read: {e})"))
+    else:
+        if log and log[-1][0] > time.time() - 0.01:
+            print(f"  api  {log[-1][1]}: {log[-1][2]}")
+
+
 @pytest.fixture()
 def page(servers):
     """Edge, as on the rig (2560 × 1600 at 200 %, full screen), with console errors collected on page.errors."""
@@ -108,6 +146,8 @@ def page(servers):
         ctx.tracing.start(screenshots=True, snapshots=True)
         pg = ctx.new_page()
         pg.errors = []  # type: ignore[attr-defined]
+        pg.api_log = []  # type: ignore[attr-defined]
+        pg.on("response", lambda r: _log_api(pg.api_log, r))
         pg.on("console", lambda m: m.type == "error" and pg.errors.append(m.text))
         pg.on("pageerror", lambda e: pg.errors.append(str(e)))
         try:

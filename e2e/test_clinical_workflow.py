@@ -25,6 +25,7 @@ from harness.ui import Ui
 
 SNAP, CMAP = "snap_digit_v", "cmap_adm"
 SHOTS = None  # set in the test: where screenshots go
+FINDINGS: Findings | None = None
 
 # Peak-to-peak of each template at gain 1, in units of its amplitude (ad2sim.sim.shape_samples): the biphasic sine
 # swings ±1; the triphasic sin²(πt)·sin(3πt), normalised to peak 1, swings less below than above.
@@ -79,7 +80,7 @@ def wait_current(rec, after: int, ua: int, timeout_s: float = 40):
     return got[0].trial_number if got else rec.last
 
 
-def set_current(ui: Ui, backend: Backend, ma: float, timeout_s: float = 15) -> int:
+def set_current(ui: Ui, backend: Backend, ma: float, timeout_s: float = 40) -> int:
     """Taps ▲ or ▼ until the program's current is `ma`; returns it in µA."""
     target = round(ma * 1000)
     end = time.monotonic() + timeout_s
@@ -87,30 +88,55 @@ def set_current(ui: Ui, backend: Backend, ma: float, timeout_s: float = 15) -> i
     while p.stimulation.electrical.amplitude_ua != target and time.monotonic() < end:
         cur = p.stimulation.electrical.amplitude_ua
         arrow = ui.raise_("current") if cur < target else ui.lower("current")
-        if not arrow.is_enabled():
+        waited = time.monotonic()
+        while arrow.evaluate("e => e.disabled") and time.monotonic() - waited < 10:
+            time.sleep(0.2)
+        if time.monotonic() - waited > 2 and FINDINGS:
+            FINDINGS.note("current arrow disabled for a while", f"{time.monotonic() - waited:.1f} s before it could be tapped")
+        if arrow.evaluate("e => e.disabled"):   # natively disabled; a greyed (aria-disabled) arrow is still tapped
             break
-        arrow.click()
+        arrow.click(force=arrow.get_attribute("aria-disabled") == "true")
         p = backend.wait_program(lambda q: q.stimulation.electrical.amplitude_ua != cur, 5)
+        time.sleep(0.4)
+        if p.stimulation.electrical.amplitude_ua == cur and FINDINGS:
+            FINDINGS.note("current arrow did nothing", ui.stim_why.inner_text() if ui.stim_why.count() else "no reason shown")
     return p.stimulation.electrical.amplitude_ua
 
 
-def set_ultrasound(ui: Ui, backend: Backend, permille: int, timeout_s: float = 15) -> int:
+def set_ultrasound(ui: Ui, backend: Backend, permille: int, timeout_s: float = 40) -> int:
     end = time.monotonic() + timeout_s
     p = backend.applied()
     while p.stimulation.ultrasound.amplitude_permille != permille and time.monotonic() < end:
         cur = p.stimulation.ultrasound.amplitude_permille
         arrow = ui.raise_("ultrasound") if cur < permille else ui.lower("ultrasound")
-        if not arrow.is_enabled():
+        waited = time.monotonic()
+        while arrow.evaluate("e => e.disabled") and time.monotonic() - waited < 10:
+            time.sleep(0.2)
+        if time.monotonic() - waited > 2 and FINDINGS:
+            FINDINGS.note("ultrasound arrow disabled for a while", f"{time.monotonic() - waited:.1f} s before it could be tapped")
+        if arrow.evaluate("e => e.disabled"):   # natively disabled; a greyed (aria-disabled) arrow is still tapped
             break
-        arrow.click()
+        arrow.click(force=arrow.get_attribute("aria-disabled") == "true")
         p = backend.wait_program(lambda q: q.stimulation.ultrasound.amplitude_permille != cur, 5)
+        time.sleep(0.4)
+        if p.stimulation.ultrasound.amplitude_permille == cur and FINDINGS:
+            FINDINGS.note("ultrasound arrow did nothing", ui.stim_why.inner_text() if ui.stim_why.count() else "no reason shown")
     return p.stimulation.ultrasound.amplitude_permille
 
 
 def tap(ui: Ui, backend: Backend, control, done, timeout_s: float = 8):
-    """Taps a settings control and waits for the backend to apply it (validate 120 ms + apply 250 ms)."""
-    control.click()
-    return backend.wait_program(done, timeout_s)
+    """Taps a settings control and waits for the backend to apply it (validate 120 ms + apply 250 ms). A control the
+    backend would refuse is greyed but still tappable, to say why: that reason goes into the findings."""
+    blocked = control.get_attribute("aria-disabled") == "true"
+    control.click(force=blocked)
+    p = backend.wait_program(done, 2 if blocked else timeout_s)
+    time.sleep(0.4)   # the UI takes the applied program; a tap before that is lost (see "tap race")
+    if not done(p):
+        why = ui.toast.inner_text() if ui.toast.is_visible() else ui.stim_why.inner_text() if ui.stim_why.count() else ""
+        if FINDINGS:
+            FINDINGS.note("control not applied", f"{control}: {'greyed · ' if blocked else ''}{why or 'no reason shown'}")
+        ui.dismiss_toast()
+    return p
 
 
 def settle(rec, n: int = 4, timeout_s: float = 15) -> int:
@@ -122,7 +148,8 @@ def settle(rec, n: int = 4, timeout_s: float = 15) -> int:
 
 # ── the test ─────────────────────────────────────────────────────────────────
 def test_clinical_workflow(page: Page, servers, backend: Backend, hamish: Hamish, findings: Findings, tmp_path):
-    global SHOTS
+    global SHOTS, FINDINGS
+    FINDINGS = findings
     from conftest import RESULTS
     SHOTS = RESULTS / "screens"
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -132,8 +159,19 @@ def test_clinical_workflow(page: Page, servers, backend: Backend, hamish: Hamish
     try:
         _run(ui, f, backend, hamish, servers)
     finally:
+        # Ended early with trials running: STOP, so the backend zeroes the outputs and turns the DS5 off before
+        # the fixtures stop it (a killed backend left the DS5 latched in "output offset", rig 2026-12-18).
+        try:
+            if ui.stop.is_visible():
+                ui.stop.click(timeout=5000)
+                expect(ui.start).to_be_visible(timeout=15_000)
+        except Exception as e:  # noqa: BLE001
+            print("could not STOP at the end:", e)
         f.area = "Console"
         f.check("no console errors", not page.errors, "none", " | ".join(page.errors[:5]) or "none")
+        f.area = "Backend answers"
+        for _, call, text in page.api_log:
+            f.note(call, text)
     assert not f.failed, f"{len(f.failed)} checks failed; see e2e/results/findings.md"
 
 
@@ -202,6 +240,23 @@ def _run(ui: Ui, f: Findings, backend: Backend, hamish: Hamish, servers):
         states[name] = look
         f.check(f"{name}", look in ("ok", "warn"), "pass (or review)", f"{look}: {result}")
     shot(ui, "checks", f)
+    # A failed instrument is run again, as an operator would; its first failure stays in the findings.
+    for attempt in (1, 2):
+        failed = [k for k, v in states.items() if v not in ("ok", "warn")]
+        if not failed:
+            break
+        for name in failed:
+            card = cards.filter(has=ui.page.locator("h2", has_text=name))
+            ui.button(f"Run the {name} checks again").click()
+            expect(card.locator(".lt.big")).not_to_have_attribute("aria-label", "run", timeout=60_000)
+            end = time.monotonic() + 30
+            while card.locator(".lt.big").get_attribute("aria-label") in ("run", "act", "") and time.monotonic() < end:
+                if card.locator(".checkline [role=status]").count():
+                    hamish.sim.press(0.2)
+                time.sleep(0.5)
+            states[name] = card.locator(".lt.big").get_attribute("aria-label")
+            result = " / ".join(card.locator(".checkline .mono").all_inner_texts())
+            f.check(f"{name}, run again ({attempt})", states[name] in ("ok", "warn"), "pass (or review)", f"{states[name]}: {result}")
     summary = ui.data.locator(".stepbody .mono").first.inner_text()
     f.check("summary counts the checks shown", re.match(r"\d+ of \d+ checks passed on \d+ instruments", summary) is not None,
             "“N of M checks passed on K instruments”", summary)
@@ -281,7 +336,7 @@ def _run(ui: Ui, f: Findings, backend: Backend, hamish: Hamish, servers):
     p = backend.wait_program(lambda q: q.stimulation.electrical.output == pb.ELECTRICAL_OUTPUT_OFF)
     f.equal("entering the step switches the stimulator off", p.stimulation.electrical.output, pb.ELECTRICAL_OUTPUT_OFF)
     f.equal("current bar says OFF", ui.bar_output("Current").inner_text(), "OFF")
-    f.check("current arrows disabled in this step", ui.raise_("current").is_disabled(), "disabled", "enabled")
+    f.check("current arrows disabled in this step", ui.raise_("current").is_disabled(), "disabled", "disabled" if ui.raise_("current").is_disabled() else "enabled")
     hamish.sim.auto_press(0.1, after_s=0.3)            # the participant presses after every electrical stimulus
     mark, t0 = hamish.mark(), rec.last
     ui.start.click()
@@ -398,11 +453,17 @@ def _run(ui: Ui, f: Findings, backend: Backend, hamish: Hamish, servers):
     ui.expect_step("Apply the stimulating electrodes")
     set_current(ui, backend, 3.0)
     t3 = wait_current(rec, rec.last, 3000, 30)
-    loads = [t.stimulus_load_ohm for t in rec.wait(t3 - 1, 6, 20, lambda t: t.HasField("stimulus_load_ohm"))]
+    steady = rec.wait(t3 - 1, 6, 20, lambda t: t.HasField("stimulus_load_ohm") and t.stimulus_current_ua == 3000)
+    loads = [t.stimulus_load_ohm for t in steady]
     if loads:
-        f.near("stimulator load vs the PCB's 249.5 Ω (coarse)", statistics.median(loads), 249.5, 0.35)
-        expect(ui.light("Z ")).to_be_visible()
-        f.check("footer shows the impedance", True, "Z x.x kΩ", ui.light("Z ").inner_text())
+        # The DS5 reports peak voltage in 1.25 V steps (drivers/ds5.py): at 3 mA into 249.5 Ω (0.75 V) the load
+        # can only read as 0 or ~417 Ω, so this is within that step, not an accuracy check.
+        f.near("stimulator load at 3 mA vs the PCB's 249.5 Ω, within the DS5's 1.25 V step", statistics.median(loads),
+               249.5, 0, 1.25 / 0.003)
+        f.note("stimulator loads reported at 3 mA (Ω)", ", ".join(f"{x:.0f}" for x in loads) +
+               " · the footer shows this as the electrode impedance")
+        z = ui.footer.locator(".light", has_text=re.compile(r"Z \d"))
+        f.check("footer shows the impedance", z.count() == 1, "Z x.x kΩ", ui.footer.locator(".light").all_inner_texts())
     else:
         f.check("the stimulator reports its load", False, "stimulus_load_ohm on trials", "none")
     shot(ui, "stim-electrodes", f)
@@ -533,12 +594,36 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
     if a and math.isfinite(full_amp):
         f.near("response size unchanged by the gain (µV at the input)", statistics.median(a), full_amp, 0.2)
     tap(ui, backend, ui.dec("Gain"), lambda q: q.measurement.channels[i].gain == g0)
+    if ch == SNAP:
+        # Tap race: a second tap made as soon as the first has reached the backend (an operator stepping quickly).
+        gains = list(caps.amplifier_gains)
+        lost = 0
+        for _ in range(3):
+            g = backend.applied().measurement.channels[i].gain
+            ui.inc("Gain").click()
+            backend.wait_program(lambda q: q.measurement.channels[i].gain != g, 5)
+            ui.inc("Gain").click()
+            want = gains[min(len(gains) - 1, gains.index(g) + 2)]
+            got = backend.wait_program(lambda q: q.measurement.channels[i].gain == want, 3).measurement.channels[i].gain
+            lost += got != want
+            time.sleep(0.5)
+            while backend.applied().measurement.channels[i].gain != g:   # back, slowly
+                cur = backend.applied().measurement.channels[i].gain
+                tap(ui, backend, ui.dec("Gain"), lambda q: q.measurement.channels[i].gain != cur)
+        f.check("tap race: a second tap right after the first has applied is kept (3 tries)", lost == 0, "0 lost",
+                f"{lost} of 3 second taps lost (ProgramPanel.apply sets the draft to the applied program)")
     on = ui.radio("Mains eliminator", "On")
-    on.click()
-    time.sleep(0.6)
+    on.click(force=True)
+    shown, t_on = 0.0, time.monotonic()
+    reason = ui.toast.inner_text() if ui.toast.is_visible() else ""
+    while time.monotonic() - t_on < 5 and ui.toast.is_visible():
+        shown = time.monotonic() - t_on
+        time.sleep(0.1)
     mains = backend.applied().measurement.channels[i].mains_eliminator
     f.check("mains eliminator On: refused (not installed) and said why, or applied",
-            ui.toast.is_visible() or mains, "toast or applied", ui.toast.inner_text() if ui.toast.is_visible() else f"applied {mains}")
+            bool(reason) or mains, "a reason, or applied", reason or f"no reason shown; applied {mains}")
+    if reason:
+        f.check("the reason stays until tapped away", shown >= 4.9, "≥ 5 s", f"{shown:.1f} s")
     ui.dismiss_toast()
     if mains:
         tap(ui, backend, ui.radio("Mains eliminator", "Off"), lambda q: not q.measurement.channels[i].mains_eliminator)
@@ -672,13 +757,13 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
         f.near("onset latency vs Hamish's (ms)", statistics.median(lat), statistics.median(hl) * 1e3, 0, 0.35)
     tap(ui, backend, ui.radio("Latency", "Peak"), lambda q: q.processing.channels[i].latency_method == pb.LATENCY_METHOD_PEAK)
     for n in (2, 4, 8, 16, 1):
-        p = tap(ui, backend, ui.radio("Averaging", str(n)), lambda q: q.processing.averaging_sweeps == n)
+        p = tap(ui, backend, ui.radiogroup("Averaging").get_by_role("radio", name=re.compile(rf"^{n}")), lambda q: q.processing.averaging_sweeps == n)
         f.equal(f"averaging {n} applied", p.processing.averaging_sweeps, n)
 
     # Filtering: artefact removal, digital filter, rejecting clipped sweeps (shared by every channel).
     ui.tab("Filtering").click()
     for name, case in (("None", "no_artefact_removal"), ("Template", "template_subtraction"), ("Blanking", "blanking")):
-        ui.radio("Stimulus artefact", re.compile(f"^{name}")).click()
+        ui.radio("Stimulus artefact", re.compile(f"^{name}")).click(force=True)
         time.sleep(0.6)
         got = backend.applied().processing.WhichOneof("artefact")
         refused = ui.toast.is_visible()
@@ -691,7 +776,7 @@ def channel_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Hamish,
         f.equal("blanking +0.1 ms", p.processing.blanking.duration_us, d0 + 100)
         tap(ui, backend, ui.dec("Blanking"), lambda q: q.processing.blanking.duration_us == d0)
     for name, case in (("50 Hz notch", "notch"), ("Band-pass", "band_pass"), ("Off", "no_filter")):
-        ui.radio("Digital filter", name).click()
+        ui.radio("Digital filter", name).click(force=True)
         time.sleep(0.6)
         got = backend.applied().processing.WhichOneof("filter")
         refused = ui.toast.is_visible()
@@ -782,7 +867,7 @@ def stimulation_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Ham
     # Enable stimulation off: nothing delivered, the arrows grey out; on again from 0 mA.
     tap(ui, backend, ui.toggle("Enable stimulation"), lambda q: q.stimulation.electrical.output == pb.ELECTRICAL_OUTPUT_OFF)
     f.equal("current bar says OFF", ui.bar_output("Current").inner_text(), "OFF")
-    f.check("current arrows disabled", ui.raise_("current").is_disabled(), "disabled", "enabled")
+    f.check("current arrows disabled", ui.raise_("current").is_disabled(), "disabled", "disabled" if ui.raise_("current").is_disabled() else "enabled")
     time.sleep(1.5)
     m = hamish.mark()
     rec.wait(rec.last, 4, 15)
@@ -922,7 +1007,7 @@ def stimulation_settings(ui: Ui, f: Findings, backend: Backend, rec, hamish: Ham
     top = backend.applied().stimulation.electrical.amplitude_ua
     f.check("▲ stops at the max (5.0 mA)", top <= 5000, "≤ 5000 µA", top)
     f.check("▲ is disabled at the max", ui.raise_("current").is_disabled() or "blocked" in (ui.raise_("current").get_attribute("class") or ""),
-            "disabled", "enabled")
+            "disabled", "disabled" if ui.raise_("current").is_disabled() else ui.raise_("current").get_attribute("class"))
     rec.wait(rec.last, 3, 15)
     peaks = [s.peak_mA for s in hamish.since(m, electrical)]
     f.check("no stimulus above the max at the PCB", peaks and max(peaks) <= 5.0 * 1.05 + 0.15, "≤ 5.4 mA", max(peaks) if peaks else "none")
